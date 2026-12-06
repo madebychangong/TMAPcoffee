@@ -179,6 +179,18 @@ button.pill{border:1px solid currentColor;border-color:color-mix(in srgb,current
 .month{color:var(--ink)}
 .month span:last-child{color:var(--muted);font-weight:600}
 .adder{padding:14px 16px}
+.cal{padding:10px 12px 14px}
+.cal-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.cal-t{font-weight:700;font-size:17px}
+.cal-g{display:grid;grid-template-columns:repeat(7,1fr);row-gap:4px;text-align:center}
+.cal-w{font-size:12px;color:var(--muted);padding:4px 0}
+.cal-d{position:relative;width:100%;max-width:42px;aspect-ratio:1;margin:0 auto;border:0;background:none;border-radius:50%;font:inherit;font-size:14.5px;color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.cal-d.sun{color:var(--red)}
+.cal-d.on{background:var(--brew);color:var(--on-brew);font-weight:700}
+.cal-d.cp{background:var(--gold);color:#fff;font-weight:700}
+.cal-d.td{box-shadow:inset 0 0 0 2px var(--brew)}
+.cal-d.on.td,.cal-d.cp.td{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--brew)}
+.cal-d .u{position:absolute;bottom:3px;left:50%;margin-left:-2.5px;width:5px;height:5px;border-radius:50%;background:var(--red);box-shadow:0 0 0 1.5px var(--surface)}
 .adder-row{display:flex;gap:8px;margin-top:6px}
 .adder-row .btn{flex:none}
 
@@ -416,6 +428,16 @@ const I={
 const small=svg=>svg.replace('<svg','<svg width="14" height="14"');
 
 /* ============ 상태 ============ */
+const BUILD='1206162721';
+async function checkUpdate(){
+  try{
+    const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'}); if(!r.ok)return;
+    const m=(await r.text()).match(/const BUILD='([^']+)'/);
+    if(m&&m[1]!==BUILD&&!S.sheet) location.replace(location.pathname+'?v='+m[1]);
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate();});
+setInterval(checkUpdate,5*60*1000); setTimeout(checkUpdate,2000);
 const BASE_TABS=['today','coupons','history'];
 const S={
   uid:null,
@@ -1313,8 +1335,7 @@ function viewCoupons(){
 
 function viewHistory(){
   const ds=dayList().reverse();
-  let h=`<section class="card adder"><label for="add-date">날짜를 골라서 기록 보기·추가</label>
-    <div class="adder-row"><input type="date" id="add-date" value="${today()}"><button class="btn primary" data-action="add-date">열기</button></div></section>`;
+  let h=calendarHTML();
   if(!isAdmin()) return h+myHistory(ds);
   if(!ds.length)return h+'<p class="hint center">아직 기록이 없어요.</p>';
   const groups={}; ds.forEach(d=>{const k=d.date.slice(0,7);(groups[k]||(groups[k]=[])).push(d);});
@@ -1331,6 +1352,29 @@ function viewHistory(){
   return h;
 }
 
+function calendarHTML(){
+  const ym=S.calYM||today().slice(0,7), [y,m]=ym.split('-').map(Number), mid=S.me.memberId, t=today();
+  const first=new Date(y,m-1,1).getDay(), n=new Date(y,m,0).getDate();
+  let g='일월화수목금토'.split('').map(w=>`<div class="cal-w">${w}</div>`).join('')+'<div></div>'.repeat(first);
+  for(let i=1;i<=n;i++){
+    const date=`${ym}-${String(i).padStart(2,'0')}`, d=S.days[date], cls=['cal-d'];
+    if((first+i-1)%7===0)cls.push('sun');
+    if(date===t)cls.push('td');
+    let u=false;
+    if(d){
+      if(isAdmin()){cls.push('on');u=Object.entries(d.orders||{}).some(([id,o])=>owes(id,o,d));}
+      else{const o=(d.orders||{})[mid];
+        if(o&&o.on)cls.push(o.couponId?'cp':'on');
+        u=payerOf(d)===mid?Object.entries(d.orders||{}).some(([id,x])=>owes(id,x,d)):!!(o&&owes(mid,o,d));}
+    }
+    g+=`<button class="${cls.join(' ')}" data-action="go-day" data-date="${date}">${i}${u?'<i class="u"></i>':''}</button>`;
+  }
+  return `<section class="card cal"><div class="cal-h">
+    <button class="icon-btn" data-action="cal-prev" aria-label="이전 달">${I.prev}</button>
+    <div class="cal-t">${y}년 ${m}월</div>
+    <button class="icon-btn" data-action="cal-next" aria-label="다음 달">${I.next}</button>
+  </div><div class="cal-g">${g}</div></section>`;
+}
 function myHistory(ds){
   const mid=S.me.memberId;
   const mine=ds.filter(d=>{const o=(d.orders||{})[mid];return (o&&o.on)||payerOf(d)===mid;});
@@ -1678,6 +1722,8 @@ const A={
   'coupon-sheet':d=>{const c=S.coupons[d.id];if(c&&!c.winnerId)openSheet('draw',{couponId:d.id});else openSheet('coupon',{id:d.id});},
   'coupon-unuse':d=>couponUnuse(d.id),
   'coupon-del':d=>{if(S.sheet&&S.sheet.args.confirmDel)couponDelete(d.id);else{S.sheet.args.confirmDel=true;renderSheet(true,false);}},
+  'cal-prev':()=>{const [y,m]=(S.calYM||today().slice(0,7)).split('-').map(Number);const d=new Date(y,m-2,1);S.calYM=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;render();},
+  'cal-next':()=>{const [y,m]=(S.calYM||today().slice(0,7)).split('-').map(Number);const d=new Date(y,m,1);S.calYM=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;render();},
   'go-day':d=>{S.date=d.date;if(curTab()==='today')render();else location.hash='today';},
   'add-date':()=>{const v=$('#add-date').value;if(!DATE_RE.test(v)){toast('날짜를 골라주세요');return;}S.date=v;if(curTab()==='today')render();else location.hash='today';},
   settings:()=>openSettings(),
