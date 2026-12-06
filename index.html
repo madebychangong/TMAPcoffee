@@ -1146,7 +1146,7 @@ function viewSetup(){
     <button class="btn block" data-action="setup-new">새로 시작하기</button></section>`;
 }
 function viewRegister(){
-  const act=activeMembers();
+  const act=activeMembers().filter(m=>S.adminJoin||m.id!==S.cfg.payerId);
   let tip='';
   if(!isStandalone()) tip=`<div class="note">${IS_IOS?'홈 화면 앱으로 쓸 거라면 <b>먼저 공유 버튼 → "홈 화면에 추가"</b>를 하고, 홈 화면 아이콘으로 열어서 이름을 골라주세요.':'홈 화면 앱으로 쓸 거라면 <b>먼저 메뉴(⋮) → "홈 화면에 추가"</b>를 하고, 홈 화면 아이콘으로 열어서 이름을 골라주세요.'} 여기서 고르면 홈 화면 앱에서 한 번 더 골라야 해요.</div>`;
   return `${tip}<section class="card" style="padding:20px 18px">
@@ -1696,7 +1696,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{const el=e.target.closest('[data-change]');if(el&&C[el.dataset.change])C[el.dataset.change](el);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)closeSheet();});
-function readHash(){const h=location.hash.slice(1);if(h==='game'){S.wantGame=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}S.tab=['me',...BASE_TABS,'admin'].includes(h)?h:null;}
+function readHash(){const h=location.hash.slice(1);if(h==='admin-join'){S.adminJoin=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}if(h==='game'){S.wantGame=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}S.tab=['me',...BASE_TABS,'admin'].includes(h)?h:null;}
 function curTab(){const t=S.tab||(isAdmin()?'today':'me');if(t==='admin'&&!isAdmin())return 'today';if(t==='settle'&&!isAdmin())return 'me';return t;}
 const canSeePay=(mid,date)=>isAdmin()||(S.me&&(S.me.memberId===mid||(date&&payerOf(S.days[date])===S.me.memberId)));
 window.addEventListener('hashchange',()=>{readHash();window.scrollTo(0,0);render();});
