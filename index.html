@@ -270,6 +270,13 @@ canvas.ladder{width:100%;height:auto;display:block;margin:12px 0;background:var(
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .loading{padding:40px 0;text-align:center;color:var(--muted)}
 
+.rotate-lock{display:none}
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse){
+  .rotate-lock{display:flex;position:fixed;inset:0;z-index:100;background:var(--bg);color:var(--brew);flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:var(--font-display);font-size:22px}
+  .rotate-lock svg{width:56px;height:56px;animation:tilt 1.6s ease-in-out infinite}
+  @keyframes tilt{0%,30%{transform:rotate(-90deg)}60%,100%{transform:rotate(0)}}
+  .app,.tabs,.sheet-root,.toast{visibility:hidden}
+}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important}
 }
@@ -300,6 +307,7 @@ canvas.ladder{width:100%;height:auto;display:block;margin:12px 0;background:var(
 </nav>
 <div class="sheet-root" id="sheet-root"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="rotate-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>세로로 돌려주세요</div>
 
 <script type="module">
 /* ============ Firebase 설정 ============ */
@@ -1652,6 +1660,7 @@ window.addEventListener('hashchange',()=>{readHash();window.scrollTo(0,0);render
 
 let tt; function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300);}
 
+try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('portrait').catch(()=>{});}catch(e){}
 init();
 </script>
 </body>
