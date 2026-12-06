@@ -137,6 +137,8 @@ button.pill{border:1px solid currentColor;border-color:color-mix(in srgb,current
 .chip{display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:13px;font-weight:600}
 .chip svg{width:14px;height:14px}
 .chip.ok{color:var(--green)}
+.chip:disabled{opacity:.45}
+.cands .chip[aria-pressed="false"]{color:var(--muted);border-style:dashed}
 .chip[aria-pressed="true"]{background:var(--brew);border-color:var(--brew);color:var(--on-brew)}
 
 .hero{padding:20px 20px 18px;border-radius:20px;background:var(--brew);color:var(--on-brew);margin-bottom:4px}
@@ -403,8 +405,8 @@ const thisYear=()=>today().slice(0,4);
 const couponYear=c=>String(c.drawnAt||c.created||'').slice(0,4);
 // 쿠폰 당첨 횟수는 올해 것만 셈 (1월 1일에 리셋)
 const winCount=mid=>Object.values(S.coupons).filter(c=>c.winnerId===mid&&couponYear(c)===thisYear()).length;
-function drawCandidates(){
-  const act=activeMembers(); if(!act.length) return [];
+function drawCandidates(sel){
+  let act=activeMembers(); if(sel) act=act.filter(m=>sel.includes(m.id)); if(!act.length) return [];
   if(S.cfg.drawMode==='random') return act;
   const min=Math.min(...act.map(m=>winCount(m.id)));
   return act.filter(m=>winCount(m.id)===min);
@@ -667,6 +669,8 @@ async function backupCopy(){
 }
 
 /* ============ 추첨 ============ */
+function drinkersOf(date){const d=S.days[date];return d?activeMembers().filter(m=>d.orders[m.id]&&d.orders[m.id].on).map(m=>m.id):[];}
+function defaultSel(date){const t=drinkersOf(date);return t.length?t:activeMembers().map(m=>m.id);}
 function applyDrawn(){
   if(!guard())return;
   const a=S.sheet&&S.sheet.args; if(!a||!a.winnerId||!a.couponId)return;
@@ -683,7 +687,8 @@ function applyDrawn(){
 function spin(){
   if(!guard())return;
   const a=S.sheet&&S.sheet.args; if(!a||a.phase)return;
-  const cands=drawCandidates(); if(!cands.length){toast('추첨할 멤버가 없어요');return;}
+  if(!a.sel)a.sel=defaultSel(a.applyDate||today());
+  const cands=drawCandidates(a.sel); if(!cands.length){toast('후보를 한 명 이상 골라주세요');return;}
   const winner=cands[rnd(cands.length)];
   a.phase='spinning';
   const box=$('#slot'), btn=$('#spin-btn'); if(btn)btn.disabled=true;
@@ -1032,12 +1037,18 @@ const SHEETS={
       return `<h2>추첨 결과</h2><div class="sub">${fmtDay(c&&c.drawnAt||today())} 추첨</div><div class="slot win">${esc(w)}</div>
         <p class="center">${esc(w)}님 당첨! 🎉</p>${act}`;
     }
-    const mode=S.cfg.drawMode==='random'?'random':'fair', cands=drawCandidates();
-    const modeUI=isAdmin()?`<div class="seg"><button aria-pressed="${mode==='fair'}" data-action="draw-mode" data-mode="fair">골고루</button><button aria-pressed="${mode==='random'}" data-action="draw-mode" data-mode="random">완전 랜덤</button></div>`:`<div class="pill gray">${mode==='fair'?'골고루':'완전 랜덤'} 모드</div>`;
     const ad=a.applyDate||today();
+    if(!a.sel)a.sel=defaultSel(ad);
+    const mode=S.cfg.drawMode==='random'?'random':'fair', cands=drawCandidates(a.sel), dk=drinkersOf(ad);
+    const modeUI=isAdmin()?`<div class="seg"><button aria-pressed="${mode==='fair'}" data-action="draw-mode" data-mode="fair">골고루</button><button aria-pressed="${mode==='random'}" data-action="draw-mode" data-mode="random">완전 랜덤</button></div>`:`<div class="pill gray">${mode==='fair'?'골고루':'완전 랜덤'} 모드</div>`;
+    const dl=ad===today()?'오늘':fmtShort(ad);
+    const reduced=mode==='fair'&&cands.length<a.sel.length;
     return `<h2>쿠폰 추첨</h2><div class="sub">당첨되면 ${ad===today()?'오늘':fmtShort(ad)} 커피에 바로 적용할 수 있어요</div>${modeUI}
       <p class="hint">${mode==='fair'?'올해 당첨 횟수가 가장 적은 사람 중에서 뽑아요. 한 바퀴 돌면, 그리고 1월이 되면 다시 모두가 후보예요.':'참여 중인 모두가 같은 확률이에요.'}</p>
-      <div class="sec-h">후보 ${cands.length}명</div><div class="cands">${cands.map(m=>`<span class="chip">${esc(m.name)}</span>`).join('')}</div>
+      <div class="sec-h"><span>참여할 사람 ${a.sel.length}명</span><span>눌러서 켜기/끄기</span></div>
+      <div class="chips" style="margin-bottom:8px"><button class="chip" data-action="draw-today" ${dk.length?'':'disabled'}>☕ ${dl} 마신 사람 불러오기${dk.length?` (${dk.length})`:''}</button><button class="chip" data-action="draw-all">전체 선택</button></div>
+      <div class="cands">${activeMembers().map(m=>`<button class="chip" aria-pressed="${a.sel.includes(m.id)}" data-action="draw-pick" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
+      ${reduced?`<p class="hint">골고루 모드라 이 중 올해 당첨이 가장 적은 <b>${cands.map(m=>esc(m.name)).join(', ')}</b> 중에서 뽑아요.</p>`:''}
       <div class="slot" id="slot" aria-live="polite">?</div>
       <button class="btn primary block" id="spin-btn" data-action="spin">${I.dice} 추첨 시작</button>`;
   },
@@ -1146,8 +1157,11 @@ const A={
   'pay-one':d=>togglePaid(d.date,d.mid),
   'pay-all':d=>payAll(d.mid),
   'coupon-add':()=>addCoupon(),
-  draw:()=>{if(!guard())return;openSheet('draw',{applyDate:curTab()==='today'?S.date:today()});},
+  draw:()=>{if(!guard())return;const ad=curTab()==='today'?S.date:today();openSheet('draw',{applyDate:ad,sel:defaultSel(ad)});},
   'apply-drawn':()=>applyDrawn(),
+  'draw-pick':d=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;const i=a.sel.indexOf(d.id);if(i>=0)a.sel.splice(i,1);else a.sel.push(d.id);renderSheet(true,false);},
+  'draw-today':()=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;const t=drinkersOf(a.applyDate||today());if(!t.length){toast('그날 마신 사람이 없어요');return;}a.sel=t;renderSheet(true,false);toast(`마신 사람 ${t.length}명을 불러왔어요`);},
+  'draw-all':()=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;a.sel=activeMembers().map(m=>m.id);renderSheet(true,false);},
   'draw-mode':d=>{if(!guardAdmin())return;saveCfg(Object.assign(clone(S.cfg),{drawMode:d.mode}),`추첨 방식 → ${d.mode==='random'?'완전 랜덤':'골고루'}`);setTimeout(()=>renderSheet(true,false),50);},
   spin:()=>spin(),
   'coupon-sheet':d=>{const c=S.coupons[d.id];if(c&&!c.winnerId)openSheet('draw',{couponId:d.id});else openSheet('coupon',{id:d.id});},
