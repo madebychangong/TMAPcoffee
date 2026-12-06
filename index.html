@@ -394,7 +394,10 @@ function recentPaid(mid,n){
 }
 function couponsSorted(){return Object.entries(S.coupons).map(([id,c])=>Object.assign({id},c)).sort((a,b)=>(b.created||'').localeCompare(a.created||'')||b.id.localeCompare(a.id));}
 function unusedCoupons(mid){return couponsSorted().filter(c=>c.winnerId===mid&&!c.usedDate).reverse();}
-const winCount=mid=>Object.values(S.coupons).filter(c=>c.winnerId===mid).length;
+const thisYear=()=>today().slice(0,4);
+const couponYear=c=>String(c.drawnAt||c.created||'').slice(0,4);
+// 쿠폰 당첨 횟수는 올해 것만 셈 (1월 1일에 리셋)
+const winCount=mid=>Object.values(S.coupons).filter(c=>c.winnerId===mid&&couponYear(c)===thisYear()).length;
 function drawCandidates(){
   const act=activeMembers(); if(!act.length) return [];
   if(S.cfg.drawMode==='random') return act;
@@ -762,21 +765,21 @@ function viewMe(){
 function luckHTML(mid){
   const act=activeMembers(), wins=act.map(m=>({id:m.id,w:winCount(m.id)}));
   const total=wins.reduce((s,x)=>s+x.w,0), mine=winCount(mid);
-  const my=couponsSorted().filter(c=>c.winnerId===mid);
-  let h='<div class="sec-h"><span>내 쿠폰 운</span><span>재미로 보는 지수</span></div>';
-  if(!total) return h+'<section class="card empty sm"><p>아직 당첨된 쿠폰이 없어요.</p></section>';
+  const my=couponsSorted().filter(c=>c.winnerId===mid&&couponYear(c)===thisYear());
+  let h=`<div class="sec-h"><span>${thisYear()}년 올해의 행운 지수</span><span>1월 1일에 리셋</span></div>`;
+  if(!total) return h+'<section class="card empty sm"><p>올해는 아직 당첨된 쿠폰이 없어요.</p></section>';
   const avg=total/Math.max(1,act.length), idx=Math.round(mine/avg*100);
   const rank=1+wins.filter(x=>x.w>mine).length;
   const label=idx>=200?'행운의 커피 요정이에요 ✨':idx>=130?'운이 좋은 편이에요 🍀':idx>=70?'딱 평균이에요 🙂':mine>0?'조금 아쉬워요. 곧 또 올 거예요':(S.cfg.drawMode==='random'?'아직 당첨이 없어요. 다음엔 꼭!':'아직 당첨이 없어요. 골고루 모드라 곧 차례가 와요');
   const maxW=Math.max(1,...wins.map(x=>x.w));
   h+=`<section class="card" style="padding:16px">
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px">
-      <div><div class="k">운 지수 (평균 100)</div><div class="big" style="font-size:38px;color:var(--gold)">${idx}</div></div>
+      <div><div class="k">행운 지수 (평균 100)</div><div class="big" style="font-size:38px;color:var(--gold)">${idx}</div></div>
       <div style="text-align:right"><div class="k">${act.length}명 중</div><div class="v" style="font-size:20px">${rank}등</div></div>
     </div>
     <div class="hint" style="margin:4px 0 12px;font-size:13.5px;color:var(--ink)">${label}</div>
     <div class="bar gold" style="height:10px;border-radius:5px"><i style="width:${Math.round(mine/maxW*100)}%"></i></div>
-    <div class="hint" style="margin-top:6px">총 <b style="color:var(--ink)">${mine}번</b> 당첨 · 전체 ${total}장 중 ${Math.round(mine/total*100)}% · 1등은 ${maxW}번</div>
+    <div class="hint" style="margin-top:6px">올해 <b style="color:var(--ink)">${mine}번</b> 당첨 · 올해 ${total}장 중 ${Math.round(mine/total*100)}% · 1등은 ${maxW}번</div>
   </section>`;
   if(my.length) h+=`<section class="card" style="margin-top:8px">${my.map(c=>`<div class="hrow"><span class="hd">${fmtDay(c.drawnAt||c.created)}</span><span class="hc">${c.note==='바로 사용'?'바로 사용':'추첨 당첨'}</span><span class="pill gold sm">${I.ticket.replace('<svg','<svg width="12" height="12"')} 당첨</span></div>`).join('')}</section>`;
   return h;
@@ -858,7 +861,7 @@ function viewCoupons(){
     <div><div class="k">지금까지</div><div class="v">${all.length}장</div></div></section>
   <div class="btn-row"><button class="btn" data-action="coupon-add">${I.plus} 쿠폰 생겼어요</button><button class="btn primary" data-action="draw" ${pend.length?'':'disabled'}>${I.dice} 추첨하기</button></div>`;
   const wins=activeMembers().map(m=>({m,w:winCount(m.id),u:unusedCoupons(m.id).length})), maxW=Math.max(1,...wins.map(x=>x.w));
-  h+=`<div class="sec-h"><span>당첨 현황</span><span>${S.cfg.drawMode==='random'?'완전 랜덤':'골고루'} 모드</span></div><section class="card board">${wins.map(x=>`
+  h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>${S.cfg.drawMode==='random'?'완전 랜덤':'골고루'} 모드</span></div><section class="card board">${wins.map(x=>`
     <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span>${x.u?`<span class="pill gold sm">${x.u}장 보유</span>`:'<span></span>'}</div>`).join('')}</section>`;
   h+='<div class="sec-h">쿠폰 기록</div>';
   if(!all.length)h+='<section class="card empty sm"><p>아직 쿠폰 기록이 없어요.<br>쿠폰이 생기면 <b>쿠폰 생겼어요</b>를 눌러주세요.</p></section>';
@@ -988,7 +991,7 @@ const SHEETS={
     const mode=S.cfg.drawMode==='random'?'random':'fair', cands=drawCandidates();
     const modeUI=isAdmin()?`<div class="seg"><button aria-pressed="${mode==='fair'}" data-action="draw-mode" data-mode="fair">골고루</button><button aria-pressed="${mode==='random'}" data-action="draw-mode" data-mode="random">완전 랜덤</button></div>`:`<div class="pill gray">${mode==='fair'?'골고루':'완전 랜덤'} 모드</div>`;
     return `<h2>쿠폰 추첨</h2><div class="sub">${fmtDay(c.created)}에 생긴 쿠폰</div>${modeUI}
-      <p class="hint">${mode==='fair'?'당첨 횟수가 가장 적은 사람 중에서 뽑아요. 한 바퀴 돌면 다시 모두가 후보예요.':'참여 중인 모두가 같은 확률이에요.'}</p>
+      <p class="hint">${mode==='fair'?'올해 당첨 횟수가 가장 적은 사람 중에서 뽑아요. 한 바퀴 돌면, 그리고 1월이 되면 다시 모두가 후보예요.':'참여 중인 모두가 같은 확률이에요.'}</p>
       <div class="sec-h">후보 ${cands.length}명</div><div class="cands">${cands.map(m=>`<span class="chip">${esc(m.name)}</span>`).join('')}</div>
       <div class="slot" id="slot" aria-live="polite">?</div>
       <button class="btn primary block" id="spin-btn" data-action="spin">${I.dice} 추첨 시작</button>`;
