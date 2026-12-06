@@ -75,6 +75,8 @@ b{font-weight:700}
 .d-main{font-family:var(--font-display);font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
 .d-sub{font-size:12px;color:var(--muted);font-weight:600;margin-top:2px}
 .d-sub.link{color:var(--blue);padding:4px 8px}
+.today-btn{margin-top:4px;display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border-radius:999px;background:var(--brew);color:var(--on-brew);font-size:12.5px;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.today-btn span{opacity:.75;font-weight:600}
 
 .summary,.stats{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:12px}
 .summary>div,.stats>div{padding:10px 12px;border-right:1px solid var(--line);min-width:0}
@@ -385,7 +387,8 @@ const fmtShort=s=>{const d=parseD(s);return `${d.getMonth()+1}/${d.getDate()}`;}
 const fmtTime=d=>`${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const diffDays=(a,b)=>Math.round((parseD(a)-parseD(b))/864e5);
 function relLabel(s){const n=diffDays(s,today());if(n===0)return'오늘';if(n===-1)return'어제';if(n===1)return'내일';return n<0?`${-n}일 전`:`${n}일 뒤`;}
-function shiftWork(s,dir){const d=parseD(s);do{d.setDate(d.getDate()+dir);}while(d.getDay()===0||d.getDay()===6);return ymd(d);}
+// 주말은 건너뛰되, 오늘이거나 기록이 있는 주말은 보여줌
+function shiftWork(s,dir){const d=parseD(s);for(let i=0;i<14;i++){d.setDate(d.getDate()+dir);const k=ymd(d),w=d.getDay();if((w!==0&&w!==6)||k===today()||(typeof S!=='undefined'&&S.days&&S.days[k]))break;}return ymd(d);}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const rid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function rnd(n){const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n;}
@@ -1200,7 +1203,7 @@ function viewToday(){
   const date=S.date, day=S.days[date], isT=date===today();
   let h=`<section class="daybar">
     <button class="icon-btn" data-action="day-prev" aria-label="이전 평일">${I.prev}</button>
-    <div class="daylabel"><div class="d-main">${fmtDay(date)}</div>${isT?'<div class="d-sub">오늘</div>':`<button class="d-sub link" data-action="go-today">${relLabel(date)} · 오늘로</button>`}</div>
+    <div class="daylabel"><div class="d-main">${fmtDay(date)}</div>${isT?'<div class="d-sub">오늘</div>':`<button class="today-btn" data-action="go-today">↩ 오늘로 <span>(${relLabel(date)})</span></button>`}</div>
     <button class="icon-btn" data-action="day-next" aria-label="다음 평일">${I.next}</button>
   </section>`;
   if(!day){
