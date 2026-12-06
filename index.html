@@ -1150,7 +1150,7 @@ function viewRegister(){
   let tip='';
   if(!isStandalone()) tip=`<div class="note">${IS_IOS?'홈 화면 앱으로 쓸 거라면 <b>먼저 공유 버튼 → "홈 화면에 추가"</b>를 하고, 홈 화면 아이콘으로 열어서 이름을 골라주세요.':'홈 화면 앱으로 쓸 거라면 <b>먼저 메뉴(⋮) → "홈 화면에 추가"</b>를 하고, 홈 화면 아이콘으로 열어서 이름을 골라주세요.'} 여기서 고르면 홈 화면 앱에서 한 번 더 골라야 해요.</div>`;
   return `${tip}<section class="card" style="padding:20px 18px">
-    <div class="reg-title">누구세요?</div>
+    <div class="reg-title" data-action="reg-secret">누구세요?</div>
     <p class="hint" style="margin:0">내 이름을 눌러주세요. 한 번 정하면 바꿀 수 없어요.</p>
     <div class="reg-grid">${act.map(m=>`<button class="reg-btn" data-action="pick-name" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
   </section>`;
@@ -1672,6 +1672,7 @@ const A={
     setupWith(cfg,null,'m1');
   },
   'pick-name':d=>openSheet('pick',{id:d.id}),
+  'reg-secret':()=>{const t=Date.now();S.regTaps=(S.regLast&&t-S.regLast<1500?(S.regTaps||0):0)+1;S.regLast=t;if(S.regTaps>=5&&!S.adminJoin){S.adminJoin=true;render();}},
   'pick-yes':d=>{if(!S.busy)registerAs(d.id);},
   'request-admin':()=>requestAdmin(),
   'approve-admin':d=>{approveAdmin(d.uid);if(S.sheet&&S.sheet.type==='device')closeSheet();},
