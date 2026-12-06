@@ -1202,7 +1202,7 @@ function luckHTML(mid){
     <div class="bar gold" style="height:10px;border-radius:5px"><i style="width:${Math.round(mine/maxW*100)}%"></i></div>
     <div class="hint" style="margin-top:6px">올해 <b style="color:var(--ink)">${mine}번</b> 당첨 · 올해 ${total}장 중 ${Math.round(mine/total*100)}% · 1등은 ${maxW}번</div>
   </section>`;
-  if(my.length) h+=`<section class="card" style="margin-top:8px">${my.map(c=>`<div class="hrow"><span class="hd">${fmtDay(c.drawnAt||c.created)}</span><span class="hc">${c.note==='바로 사용'?'바로 사용':'추첨 당첨'}</span><span class="pill gold sm">${I.ticket.replace('<svg','<svg width="12" height="12"')} 당첨</span></div>`).join('')}</section>`;
+  if(my.length) h+=`<section class="card" style="margin-top:8px">${my.map(c=>`<div class="hrow"><span class="hd">${fmtDay(c.drawnAt||c.created)}</span><span class="hc">🍀 행운의 공짜 커피</span><span class="pill gold sm">${I.ticket.replace('<svg','<svg width="12" height="12"')} 당첨</span></div>`).join('')}</section>`;
   return h;
 }
 
