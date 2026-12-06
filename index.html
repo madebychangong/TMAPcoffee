@@ -671,14 +671,12 @@ function drinkersOf(date){const d=S.days[date];return d?activeMembers().filter(m
 function defaultSel(date){const t=drinkersOf(date);return t.length?t:activeMembers().map(m=>m.id);}
 function applyDrawn(){
   if(!guard())return;
-  const a=S.sheet&&S.sheet.args; if(!a||!a.winnerId||!a.couponId)return;
+  const a=S.sheet&&S.sheet.args; if(!a||!a.winnerId)return;
   const date=a.applyDate||today(), mid=a.winnerId, day=S.days[date];
   if(!day||!day.orders[mid]){toast('그날 기록에 이 사람이 없어요');return;}
-  const base=S.coupons[a.couponId]?clone(S.coupons[a.couponId]):clone(a.couponData);
-  base.usedDate=date;
-  const ops=[dayOp(date,d=>{const x=d.orders[mid];x.couponId=a.couponId;x.on=true;}),{type:'set',path:'coupons/'+a.couponId,data:stamp(base)}];
-  const prev=day.orders[mid].couponId;
-  if(prev&&prev!==a.couponId&&S.coupons[prev]) ops.push(couponOp(prev,c=>{c.usedDate=null;}));
+  if(day.orders[mid].couponId&&S.coupons[day.orders[mid].couponId]&&day.orders[mid].on){toast('이미 쿠폰이 적용돼 있어요');closeSheet();return;}
+  const cid=rid('c');
+  const ops=[dayOp(date,d=>{const x=d.orders[mid];x.couponId=cid;x.on=true;}),{type:'set',path:'coupons/'+cid,data:stamp({created:date,winnerId:mid,drawnAt:date,usedDate:date,note:'추첨'})}];
   commit(ops,`${fmtShort(date)} ${nameOf(mid)} 추첨 쿠폰 바로 사용`);
   closeSheet(); toast(`${nameOf(mid)}님 ${fmtShort(date)} 커피 0원 처리했어요`);
 }
@@ -693,11 +691,8 @@ function spin(){
   const finish=()=>{
     a.phase='done'; a.winnerId=winner.id;
     const txt=`쿠폰 추첨 → ${winner.name} 당첨 (후보 ${cands.length}명)`;
-    if(a.couponId&&S.coupons[a.couponId]) commit([couponOp(a.couponId,c=>{c.winnerId=winner.id;c.drawnAt=today();})],txt);
-    else{
-      a.couponId=rid('c'); a.couponData={created:today(),winnerId:winner.id,drawnAt:today(),usedDate:null,note:'추첨'};
-      commit([{type:'set',path:'coupons/'+a.couponId,data:stamp(clone(a.couponData))}],txt);
-    }
+    // 추첨만으로는 쿠폰 기록을 만들지 않음 (실제로 적용할 때만 기록). 편집 기록에만 남김.
+    API.commit([logOp(txt)]).catch(()=>{});
     renderSheet(true,false);
   };
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -893,7 +888,7 @@ function viewSettle(){
 function viewCoupons(){
   const all=couponsSorted();
   let h=`<button class="btn primary block" data-action="draw" style="min-height:56px;font-size:16px">${I.dice} 쿠폰 추첨하기</button>
-  <p class="hint center">누를 때마다 한 장씩 추첨해요. 당첨되면 오늘 커피에 바로 적용할 수 있어요.</p>`;
+  <p class="hint center">누를 때마다 추첨해요. 당첨자에게 쿠폰을 <b>적용했을 때만</b> 아래 기록에 남아요.</p>`;
   const wins=activeMembers().map(m=>({m,w:winCount(m.id),u:unusedCoupons(m.id).length})), maxW=Math.max(1,...wins.map(x=>x.w));
   h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>1월 1일에 리셋</span></div><section class="card board">${wins.map(x=>`
     <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span>${x.u?`<span class="pill gold sm">${x.u}장 보유</span>`:'<span></span>'}</div>`).join('')}</section>`;
@@ -1025,20 +1020,18 @@ const SHEETS={
     return h;
   },
   draw(a){
-    const c=a.couponId?S.coupons[a.couponId]:null;
-    if(a.phase==='done'||(c&&c.winnerId)){
-      const wid=a.winnerId||c.winnerId, w=nameOf(wid), date=a.applyDate||today(), day=S.days[date], o=day&&day.orders[wid];
+    if(a.phase==='done'){
+      const wid=a.winnerId, w=nameOf(wid), date=a.applyDate||today(), dl=date===today()?'오늘':fmtShort(date), day=S.days[date], o=day&&day.orders[wid];
       let act;
-      if(c&&c.usedDate) act=`<p class="center hint">${fmtDay(c.usedDate)}에 사용했어요.</p><button class="btn primary block" data-action="close-sheet">확인</button>`;
-      else if(o) act=`<button class="btn primary block" data-action="apply-drawn">${I.ticket} ${date===today()?'오늘':fmtShort(date)} 커피에 바로 적용</button><div style="height:8px"></div><button class="btn block" data-action="close-sheet">나중에 쓸게요</button>`;
-      else act=`<p class="center hint">${date===today()?'오늘':fmtShort(date)} 기록에 ${esc(w)}님이 없어서 바로 적용할 수 없어요.<br>나중에 이름 옆 🎟 버튼을 누르면 이 쿠폰이 쓰여요.</p><button class="btn primary block" data-action="close-sheet">확인</button>`;
-      return `<h2>추첨 결과</h2><div class="sub">${fmtDay(c&&c.drawnAt||today())} 추첨</div><div class="slot win">${esc(w)}</div>
+      if(o) act=`<button class="btn primary block" data-action="apply-drawn">${I.ticket} ${dl} 커피에 쿠폰 적용</button><div style="height:8px"></div><button class="btn block" data-action="close-sheet">적용 안 함</button><p class="hint center">적용해야 쿠폰 기록에 남아요.</p>`;
+      else act=`<p class="center hint">${dl} 기록에 ${esc(w)}님이 없어서 적용할 수 없어요.<br>쿠폰을 쓸 땐 그날 기록에서 이름 옆 🎟 버튼을 누르면 돼요.</p><button class="btn primary block" data-action="close-sheet">확인</button>`;
+      return `<h2>추첨 결과</h2><div class="sub">${fmtDay(today())} 추첨</div><div class="slot win">${esc(w)}</div>
         <p class="center">${esc(w)}님 당첨! 🎉</p>${act}`;
     }
     const ad=a.applyDate||today();
     if(!a.sel)a.sel=defaultSel(ad);
     const dk=drinkersOf(ad), dl=ad===today()?'오늘':fmtShort(ad);
-    return `<h2>쿠폰 추첨</h2><div class="sub">켜진 사람 모두 같은 확률이에요. 당첨되면 ${dl} 커피에 바로 적용할 수 있어요</div>
+    return `<h2>쿠폰 추첨</h2><div class="sub">켜진 사람 모두 같은 확률이에요. 당첨되면 ${dl} 커피에 쿠폰을 적용할 수 있어요</div>
       <div class="sec-h"><span>참여할 사람 ${a.sel.length}명</span><span>눌러서 켜기/끄기</span></div>
       <div class="chips" style="margin-bottom:8px"><button class="chip" data-action="draw-today" ${dk.length?'':'disabled'}>☕ ${dl} 마신 사람 불러오기${dk.length?` (${dk.length})`:''}</button><button class="chip" data-action="draw-all">전체 선택</button></div>
       <div class="cands">${activeMembers().map(m=>`<button class="chip" aria-pressed="${a.sel.includes(m.id)}" data-action="draw-pick" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
