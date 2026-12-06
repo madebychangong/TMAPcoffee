@@ -2,7 +2,7 @@ rules_version = '2';
 
 // 커피 장부 보안 규칙
 // - 읽기: 누구나 (편집 기록, 기기 목록은 관리자만)
-// - 편집: 이름을 등록한 기기만 (누가 고쳤는지 lastEditBy 로 강제 기록)
+// - 날짜 만들기, 쿠폰: 관리자만 / 동료는 본인 입금 표시만 (누가 고쳤는지 lastEditBy 로 강제 기록)
 // - 설정 변경, 날짜 삭제, 쿠폰 삭제, 기기 관리: 관리자만
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -61,16 +61,19 @@ service cloud.firestore {
     }
 
     // 날짜별 기록
+    // 날짜 기록: 만들기는 관리자만, 수정은 등록한 기기 (동료는 본인 입금 표시)
     match /days/{date} {
       allow read: if true;
-      allow create, update: if registered() && stamped();
+      allow create: if isAdmin() && stamped();
+      allow update: if registered() && stamped();
       allow delete: if isAdmin();
     }
 
     // 쿠폰
+    // 쿠폰: 관리자만 등록·수정
     match /coupons/{id} {
       allow read: if true;
-      allow create, update: if registered() && stamped();
+      allow create, update: if isAdmin() && stamped();
       allow delete: if isAdmin();
     }
 

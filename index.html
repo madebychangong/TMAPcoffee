@@ -461,7 +461,7 @@ function syncAdminSubs(){
 
 /* ============ 바꾸기 ============ */
 function createDay(date){
-  if(!guard())return;
+  if(!guardAdmin())return;
   S.date=date;
   if(S.days[date]){render();return;}
   const menu=defaultMenu(), orders={};
@@ -471,7 +471,7 @@ function createDay(date){
   toast('모두 체크했어요. 안 마신 사람만 풀어주세요');
 }
 function setOn(date,mid,on){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const o=S.days[date]&&S.days[date].orders[mid]; if(!o||o.on===on) return;
   let release=null;
   const ops=[dayOp(date,d=>{const x=d.orders[mid];x.on=on;if(!on&&x.couponId){release=x.couponId;x.couponId=null;}})];
@@ -480,7 +480,7 @@ function setOn(date,mid,on){
   commit(ops,`${fmtShort(date)} ${nameOf(mid)} ${on?'체크':'체크 해제'}`);
 }
 function setAll(date,on){
-  if(!guard())return;
+  if(!guardAdmin())return;
   if(!S.days[date])return;
   const rel=[];
   const ops=[dayOp(date,d=>{Object.values(d.orders).forEach(o=>{o.on=on;if(!on&&o.couponId){rel.push(o.couponId);o.couponId=null;}});})];
@@ -495,13 +495,13 @@ function setPaid(date,mid,paid){
 }
 function togglePaid(date,mid){const o=S.days[date]&&S.days[date].orders[mid];if(o)setPaid(date,mid,!o.paid);}
 function setMenu(date,mid,menuId){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const m=((S.cfg&&S.cfg.menus)||[]).find(x=>x.id===menuId); if(!m)return;
   commit([dayOp(date,d=>{const o=d.orders[mid];o.menuId=m.id;o.name=m.name;if(m.price!=null)o.price=Number(m.price);o.on=true;})],`${fmtShort(date)} ${nameOf(mid)} 메뉴 → ${m.name}`);
   if(m.price==null) setTimeout(()=>{const i=$('#price-input');if(i){i.focus();i.select();}},80);
 }
 function couponToggle(date,mid){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const o=S.days[date]&&S.days[date].orders[mid]; if(!o)return;
   if(o.couponId){
     const cid=o.couponId, ops=[dayOp(date,d=>{d.orders[mid].couponId=null;})];
@@ -513,7 +513,7 @@ function couponToggle(date,mid){
   toast(`${nameOf(mid)}님 쿠폰 사용! 0원 처리했어요`);
 }
 function couponNewApply(date,mid){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const id=rid('c'), c=stamp({created:date,winnerId:mid,drawnAt:date,usedDate:date,note:'바로 사용'});
   commit([{type:'set',path:'coupons/'+id,data:c},dayOp(date,d=>{const x=d.orders[mid];x.couponId=id;x.on=true;})],`${fmtShort(date)} ${nameOf(mid)} 쿠폰 등록 후 바로 사용`);
   toast('쿠폰을 등록하고 바로 썼어요');
@@ -534,7 +534,7 @@ function payAll(mid){
   toast(`${nameOf(mid)}님 ${won(sum)} 받음 처리했어요`);
 }
 function addCoupon(){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const id=rid('c'), c=stamp({created:today(),winnerId:null,drawnAt:null,usedDate:null,note:''});
   commit([{type:'set',path:'coupons/'+id,data:c}],`쿠폰 추가 (${fmtShort(today())})`);
   openSheet('draw',{couponId:id});
@@ -545,7 +545,7 @@ function clearCouponOps(cid){
   return ops;
 }
 function couponUnuse(id){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const c=S.coupons[id]; if(!c)return;
   commit([...clearCouponOps(id),couponOp(id,x=>{x.usedDate=null;})],`쿠폰 사용 취소 (${c.winnerId?nameOf(c.winnerId):'-'})`);
   toast('사용 안 한 쿠폰으로 되돌렸어요');
@@ -663,7 +663,7 @@ async function backupCopy(){
 
 /* ============ 추첨 ============ */
 function spin(){
-  if(!guard())return;
+  if(!guardAdmin())return;
   const a=S.sheet&&S.sheet.args; if(!a||a.phase)return;
   const cands=drawCandidates(); if(!cands.length){toast('추첨할 멤버가 없어요');return;}
   const winner=cands[rnd(cands.length)];
@@ -794,6 +794,7 @@ function viewToday(){
     <div class="daylabel"><div class="d-main">${fmtDay(date)}</div>${isT?'<div class="d-sub">오늘</div>':`<button class="d-sub link" data-action="go-today">${relLabel(date)} · 오늘로</button>`}</div>
     <button class="icon-btn" data-action="day-next" aria-label="다음 평일">${I.next}</button>
   </section>`;
+  if(!day&&!isAdmin()) return h+`<section class="card empty">${I.cup}<h3>${isT?'오늘':'이 날'} 커피 기록이 없어요</h3><p>${esc(S.cfg.payerId?nameOf(S.cfg.payerId):'관리자')}님이 등록하면 여기에 나와요.</p></section>`;
   if(!day){
     const dm=defaultMenu();
     return h+`<section class="card empty">${I.cup}<h3>${isT?'오늘':'이 날'} 커피 기록이 없어요</h3>
@@ -810,6 +811,7 @@ function viewToday(){
     ${isAdmin()?`<div><div class="k">받을 돈</div><div class="v ${due?'red':'green'}">${due?won(due):'없음'}</div></div>`:myDayCell(day)}
   </section>`;
   h+=`<section class="card rows">${ids.map(id=>rowHTML(date,id,day.orders[id])).join('')}</section>`;
+  if(!isAdmin()) return h+'<p class="hint center">기록은 관리자가 등록해요. 내 줄의 입금 표시만 바꿀 수 있어요.</p>';
   const missing=activeMembers().filter(m=>!day.orders[m.id]);
   if(missing.length)h+=`<div class="add-missing"><span class="hint">목록에 없는 멤버</span>${missing.map(m=>`<button class="chip" data-action="add-to-day" data-id="${esc(m.id)}">${small(I.plus)} ${esc(m.name)}</button>`).join('')}</div>`;
   h+=`<div class="tools"><button class="btn small" data-action="all-on">전원 체크</button><button class="btn small" data-action="all-off">전원 해제</button>${isAdmin()?'<button class="btn small danger" data-action="delete-day">이 날 삭제</button>':''}</div>
@@ -832,10 +834,12 @@ function rowHTML(date,id,o){
     else if(amt>0&&canSeePay(id)) right=`<button class="pill ${o.paid?'green':'red'}" data-action="toggle-paid" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 입금 상태 바꾸기">${o.paid?'입금완료':'미입금'}</button>`;
   }
   const sub=o.on?`${esc(o.name)} · ${o.couponId?'0원':won(o.price)}`:'안 마심';
+  const inner=`<span class="stamp${S.just===id?' just':''}">${I.check}</span>
+      <span class="who"><span class="nm">${esc(nameOf(id))}</span><span class="mn">${sub}</span></span>`;
+  if(!isAdmin()) return `<div class="row ${o.on?'on':'off'}"><div class="row-main">${inner}</div>${right}</div>`;
   return `<div class="row ${o.on?'on':'off'}">
     <button class="row-main" data-action="toggle" data-id="${esc(id)}" aria-pressed="${o.on}">
-      <span class="stamp${S.just===id?' just':''}">${I.check}</span>
-      <span class="who"><span class="nm">${esc(nameOf(id))}</span><span class="mn">${sub}</span></span>
+      ${inner}
     </button>${right}
     <button class="more" data-action="order-sheet" data-id="${esc(id)}" aria-label="${esc(nameOf(id))} 자세히">${I.more}</button>
   </div>`;
@@ -869,7 +873,7 @@ function viewCoupons(){
     <div><div class="k">추첨 대기</div><div class="v ${pend.length?'gold':''}">${pend.length}장</div></div>
     <div><div class="k">쓸 수 있는</div><div class="v">${usable.length}장</div></div>
     <div><div class="k">지금까지</div><div class="v">${all.length}장</div></div></section>
-  <div class="btn-row"><button class="btn" data-action="coupon-add">${I.plus} 쿠폰 생겼어요</button><button class="btn primary" data-action="draw" ${pend.length?'':'disabled'}>${I.dice} 추첨하기</button></div>`;
+  ${isAdmin()?`<div class="btn-row"><button class="btn" data-action="coupon-add">${I.plus} 쿠폰 생겼어요</button><button class="btn primary" data-action="draw" ${pend.length?'':'disabled'}>${I.dice} 추첨하기</button></div>`:''}`;
   const wins=activeMembers().map(m=>({m,w:winCount(m.id),u:unusedCoupons(m.id).length})), maxW=Math.max(1,...wins.map(x=>x.w));
   h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>${S.cfg.drawMode==='random'?'완전 랜덤':'골고루'} 모드</span></div><section class="card board">${wins.map(x=>`
     <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span>${x.u?`<span class="pill gold sm">${x.u}장 보유</span>`:'<span></span>'}</div>`).join('')}</section>`;
@@ -883,7 +887,7 @@ function viewCoupons(){
 
 function viewHistory(){
   const ds=dayList().reverse();
-  let h=`<section class="card adder"><label for="add-date">날짜를 골라서 기록 보기·추가</label>
+  let h=`<section class="card adder"><label for="add-date">${isAdmin()?'날짜를 골라서 기록 보기·추가':'날짜를 골라서 기록 보기'}</label>
     <div class="adder-row"><input type="date" id="add-date" value="${today()}"><button class="btn primary" data-action="add-date">열기</button></div></section>`;
   if(!ds.length)return h+'<p class="hint center">아직 기록이 없어요.</p>';
   const groups={}; ds.forEach(d=>{const k=d.date.slice(0,7);(groups[k]||(groups[k]=[])).push(d);});
@@ -990,10 +994,10 @@ const SHEETS={
     const c=S.coupons[id];
     if(!c)return '<h2>쿠폰이 없어요</h2>'+closeRow;
     let h=`<h2>쿠폰</h2><div class="sub">${c.created?fmtDay(c.created)+'에 생김':''}${c.note?' · '+esc(c.note):''}</div>
-      <div class="field"><label for="coupon-winner">당첨자</label><select id="coupon-winner" data-change="coupon-winner" data-id="${esc(id)}" ${c.usedDate?'disabled':''}>
+      <div class="field"><label for="coupon-winner">당첨자</label><select id="coupon-winner" data-change="coupon-winner" data-id="${esc(id)}" ${(c.usedDate||!isAdmin())?'disabled':''}>
       ${members().map(m=>`<option value="${esc(m.id)}" ${c.winnerId===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>`;
-    if(c.usedDate)h+=`<p>${fmtDay(c.usedDate)}에 사용했어요.</p><button class="btn block" data-action="coupon-unuse" data-id="${esc(id)}">사용 취소하기</button>`;
-    else h+='<p class="hint">쿠폰을 쓸 땐 오늘 탭에서 그 사람의 ⋯ 버튼을 누르세요.</p>';
+    if(c.usedDate)h+=`<p>${fmtDay(c.usedDate)}에 사용했어요.</p>${isAdmin()?`<button class="btn block" data-action="coupon-unuse" data-id="${esc(id)}">사용 취소하기</button>`:''}`;
+    else h+=isAdmin()?'<p class="hint">쿠폰을 쓸 땐 오늘 탭에서 그 사람의 ⋯ 버튼을 누르세요.</p>':(c.winnerId?'<p class="hint">아직 사용 전이에요.</p>':'<p class="hint">아직 추첨 전이에요.</p>');
     if(isAdmin()) h+=`<div class="btn-row"><button class="btn ${confirmDel?'danger-fill':'danger'}" data-action="coupon-del" data-id="${esc(id)}">${confirmDel?'정말 지울게요':'쿠폰 지우기'}</button><button class="btn" data-action="close-sheet">닫기</button></div>`;
     else h+=closeRow;
     return h;
@@ -1109,7 +1113,7 @@ const A={
   'set-paid':d=>setPaid(d.date,d.mid,d.paid==='1'),
   'coupon-apply':d=>couponToggle(d.date,d.mid),
   'coupon-new-apply':d=>couponNewApply(d.date,d.mid),
-  'add-to-day':d=>{if(!guard())return;commit([dayOp(S.date,x=>{x.orders[d.id]=newOrder(defaultMenu());})],`${fmtShort(S.date)} ${nameOf(d.id)} 목록에 추가`);},
+  'add-to-day':d=>{if(!guardAdmin())return;commit([dayOp(S.date,x=>{x.orders[d.id]=newOrder(defaultMenu());})],`${fmtShort(S.date)} ${nameOf(d.id)} 목록에 추가`);},
   'all-on':()=>setAll(S.date,true),
   'all-off':()=>setAll(S.date,false),
   'delete-day':()=>openSheet('confirm',{title:`${fmtDay(S.date)} 기록을 지울까요?`,body:'이 날 체크·입금·쿠폰 기록이 모두 사라져요.',ok:'지우기',action:'delete-day-yes',date:S.date}),
@@ -1121,7 +1125,7 @@ const A={
   draw:()=>{const p=couponsSorted().filter(c=>!c.winnerId).reverse()[0];if(p)openSheet('draw',{couponId:p.id});},
   'draw-mode':d=>{if(!guardAdmin())return;saveCfg(Object.assign(clone(S.cfg),{drawMode:d.mode}),`추첨 방식 → ${d.mode==='random'?'완전 랜덤':'골고루'}`);setTimeout(()=>renderSheet(true,false),50);},
   spin:()=>spin(),
-  'coupon-sheet':d=>{const c=S.coupons[d.id];if(c&&!c.winnerId)openSheet('draw',{couponId:d.id});else openSheet('coupon',{id:d.id});},
+  'coupon-sheet':d=>{const c=S.coupons[d.id];if(c&&!c.winnerId&&isAdmin())openSheet('draw',{couponId:d.id});else openSheet('coupon',{id:d.id});},
   'coupon-unuse':d=>couponUnuse(d.id),
   'coupon-del':d=>{if(S.sheet&&S.sheet.args.confirmDel)couponDelete(d.id);else{S.sheet.args.confirmDel=true;renderSheet(true,false);}},
   'go-day':d=>{S.date=d.date;if(curTab()==='today')render();else location.hash='today';},
@@ -1166,8 +1170,8 @@ const A={
   'log-filter':d=>{S.logFilter=d.id;render();}
 };
 const C={
-  price:el=>{if(!guard())return;const v=Math.max(0,Math.round(Number(el.value)||0));const o=S.days[el.dataset.date]&&S.days[el.dataset.date].orders[el.dataset.mid];if(!o||Number(o.price)===v)return;commit([dayOp(el.dataset.date,d=>{d.orders[el.dataset.mid].price=v;})],`${fmtShort(el.dataset.date)} ${nameOf(el.dataset.mid)} 금액 → ${won(v)}`);toast(`${won(v)}으로 바꿨어요`);},
-  'coupon-winner':el=>{if(!guard())return;const id=el.dataset.id;commit([couponOp(id,c=>{c.winnerId=el.value||null;if(!c.drawnAt)c.drawnAt=today();})],`쿠폰 당첨자 변경 → ${nameOf(el.value)}`);toast('당첨자를 바꿨어요');},
+  price:el=>{if(!guardAdmin())return;const v=Math.max(0,Math.round(Number(el.value)||0));const o=S.days[el.dataset.date]&&S.days[el.dataset.date].orders[el.dataset.mid];if(!o||Number(o.price)===v)return;commit([dayOp(el.dataset.date,d=>{d.orders[el.dataset.mid].price=v;})],`${fmtShort(el.dataset.date)} ${nameOf(el.dataset.mid)} 금액 → ${won(v)}`);toast(`${won(v)}으로 바꿨어요`);},
+  'coupon-winner':el=>{if(!guardAdmin())return;const id=el.dataset.id;commit([couponOp(id,c=>{c.winnerId=el.value||null;if(!c.drawnAt)c.drawnAt=today();})],`쿠폰 당첨자 변경 → ${nameOf(el.value)}`);toast('당첨자를 바꿨어요');},
   'import-file':el=>{const f=el.files&&el.files[0];if(!f)return;f.text().then(t=>{const ta=$('#import-text');if(ta)ta.value=t;});}
 };
 document.addEventListener('click',e=>{
