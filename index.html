@@ -22,6 +22,7 @@
   --brew:#5B3421; --on-brew:#FFFFFF; --brew-soft:#F2E8E0; --ice:#D7E9F5;
   --red:#CC3B33; --red-soft:#FBE3E1; --green:#21835A; --green-soft:#DCF0E5;
   --gold:#A87900; --gold-soft:#FFF0C2; --blue:#2B5FC4; --blue-soft:#E1EAFB;
+  --me-bg:#EAF3FA; --me-line:#9CC3E0;
   --font-display:'Black Han Sans','IBM Plex Sans KR',sans-serif;
   --font-body:'IBM Plex Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;
   color-scheme:light;
@@ -32,6 +33,7 @@
     --brew:#DDA57B; --on-brew:#1D1208; --brew-soft:#2F241D; --ice:#1C2A34;
     --red:#FF7D73; --red-soft:#3B1F1C; --green:#5ED39B; --green-soft:#15301F;
     --gold:#F2C14E; --gold-soft:#3A2F12; --blue:#86ABF6; --blue-soft:#1B2642;
+    --me-bg:#1B2731; --me-line:#3F6A8A;
     color-scheme:dark;
   }
 }
@@ -84,6 +86,8 @@ b{font-weight:700}
 .rows{display:flex;flex-direction:column}
 .row{display:flex;align-items:center;gap:4px;padding:4px 6px 4px 4px;min-height:66px;border-bottom:1px dashed var(--line)}
 .row:last-child{border-bottom:0}
+.row.me{background:var(--me-bg);box-shadow:inset 4px 0 0 var(--me-line)}
+.me-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--me-line);color:#fff;font-size:11px;font-weight:700;vertical-align:2px}
 .row-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px;border-radius:12px}
 .stamp{flex:none;width:42px;height:42px;border-radius:50%;border:2px dashed var(--line);display:grid;place-items:center;color:transparent;transition:background-color .15s,border-color .15s}
 .stamp svg{width:22px;height:22px}
@@ -1231,11 +1235,11 @@ function rowHTML(date,id,o){
     else if(id===payerOf(day)) right+='<span class="pill blue">결제자</span>';
     else if(amt>0&&canSeePay(id,date)) right+=`<button class="pill ${o.paid?'green':'red'}" data-action="toggle-paid" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 입금 상태 바꾸기">${o.paid?'입금완료':'미입금'}</button>`;
   }
-  const sub=o.on?`${o.couponId?'0원':won(o.price)} · ${esc(o.name)}`:'안 마심';
-  return `<div class="row ${o.on?'on':'off'}">
+  const sub=o.on?`${o.couponId?'0원':won(o.price)} · ${esc(o.name)}`:'안 마심', mine=S.me&&S.me.memberId===id;
+  return `<div class="row ${o.on?'on':'off'}${mine?' me':''}">
     <button class="row-main" data-action="toggle" data-id="${esc(id)}" aria-pressed="${o.on}">
       <span class="stamp${S.just===id?' just':''}">${I.check}</span>
-      <span class="who"><span class="nm">${esc(nameOf(id))}</span><span class="mn">${sub}</span></span>
+      <span class="who"><span class="nm">${esc(nameOf(id))}${mine?'<span class="me-tag">나</span>':''}</span><span class="mn">${sub}</span></span>
     </button>${right}
     <button class="more" data-action="order-sheet" data-id="${esc(id)}" aria-label="${esc(nameOf(id))} 자세히">${I.more}</button>
   </div>`;
