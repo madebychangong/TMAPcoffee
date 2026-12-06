@@ -436,12 +436,12 @@ function recentPaid(mid,n){
   for(const d of dayList().reverse()){const o=(d.orders||{})[mid];if(o&&o.paid&&amountOf(o)>0&&!isPayer(mid))out.push({date:d.date,o});if(out.length>=n)break;}
   return out;
 }
-function couponsSorted(){return Object.entries(S.coupons).map(([id,c])=>Object.assign({id},c)).sort((a,b)=>(b.created||'').localeCompare(a.created||'')||b.id.localeCompare(a.id));}
+function couponsSorted(){return Object.entries(S.coupons).filter(([,c])=>c&&c.usedDate).map(([id,c])=>Object.assign({id},c)).sort((a,b)=>(b.created||'').localeCompare(a.created||'')||b.id.localeCompare(a.id));}
 function unusedCoupons(mid){return couponsSorted().filter(c=>c.winnerId===mid&&!c.usedDate).reverse();}
 const thisYear=()=>today().slice(0,4);
 const couponYear=c=>String(c.drawnAt||c.created||'').slice(0,4);
 // 쿠폰 당첨 횟수는 올해 것만 셈 (1월 1일에 리셋)
-const winCount=mid=>Object.values(S.coupons).filter(c=>c.winnerId===mid&&couponYear(c)===thisYear()).length;
+const winCount=mid=>Object.values(S.coupons).filter(c=>c.winnerId===mid&&c.usedDate&&couponYear(c)===thisYear()).length;
 function drawCandidates(sel){
   let act=activeMembers(); if(sel) act=act.filter(m=>sel.includes(m.id));
   return act;
@@ -1241,7 +1241,7 @@ function viewCoupons(){
   <p class="hint center">누를 때마다 추첨해요. 당첨자에게 쿠폰을 <b>적용했을 때만</b> 아래 기록에 남아요.</p>`;
   const wins=activeMembers().map(m=>({m,w:winCount(m.id),u:unusedCoupons(m.id).length})), maxW=Math.max(1,...wins.map(x=>x.w));
   h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>1월 1일에 리셋</span></div><section class="card board">${wins.map(x=>`
-    <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span>${x.u?`<span class="pill gold sm">${x.u}장 보유</span>`:'<span></span>'}</div>`).join('')}</section>`;
+    <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span><span></span></div>`).join('')}</section>`;
   h+='<div class="sec-h">쿠폰 기록</div>';
   if(!all.length)h+='<section class="card empty sm"><p>아직 쿠폰 기록이 없어요.<br>위의 <b>쿠폰 추첨하기</b>로 시작해 보세요.</p></section>';
   else h+=`<section class="card">${all.map(c=>{
