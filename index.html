@@ -44,7 +44,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 svg{display:block}
 b{font-weight:700}
 
-.app{max-width:520px;margin:0 auto;min-height:100%;padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 96px)}
+.app{max-width:520px;margin:0 auto;min-height:100%;padding:calc(var(--sat,env(safe-area-inset-top)) + 8px) 16px calc(var(--sab,env(safe-area-inset-bottom)) + 96px)}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 14px}
 .brand{font-family:var(--font-display);font-weight:400;font-size:28px;line-height:1;color:var(--brew);margin:0}
 .brand-sub{font-size:12px;color:var(--muted);font-weight:500;margin-top:5px}
@@ -52,7 +52,7 @@ b{font-weight:700}
 .icon-btn svg{width:22px;height:22px}
 .icon-btn[hidden]{display:none}
 
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);padding:6px 8px calc(var(--sab,env(safe-area-inset-bottom)) + 6px)}
 .tabs[hidden]{display:none}
 .tabs-in{max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(var(--tabn,4),1fr)}
 .tab{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font-size:11.5px;font-weight:600;color:var(--muted)}
@@ -270,19 +270,15 @@ canvas.ladder{width:100%;height:auto;display:block;margin:12px 0;background:var(
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .loading{padding:40px 0;text-align:center;color:var(--muted)}
 
-.rotate-lock{display:none}
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse){
-  .rotate-lock{display:flex;position:fixed;inset:0;z-index:100;background:var(--bg);color:var(--brew);flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:var(--font-display);font-size:22px}
-  .rotate-lock svg{width:56px;height:56px;animation:tilt 1.6s ease-in-out infinite}
-  @keyframes tilt{0%,30%{transform:rotate(-90deg)}60%,100%{transform:rotate(0)}}
-  .app,.tabs,.sheet-root,.toast{visibility:hidden}
-}
+#rot.rotated{position:fixed;top:50%;left:50%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;background:var(--bg);transform-origin:50% 50%}
+body.rotated{overflow:hidden}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none !important;transition:none !important}
 }
 </style>
 </head>
 <body>
+<div id="rot">
 <div class="app">
   <header class="top">
     <div>
@@ -307,7 +303,8 @@ canvas.ladder{width:100%;height:auto;display:block;margin:12px 0;background:var(
 </nav>
 <div class="sheet-root" id="sheet-root"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="rotate-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>세로로 돌려주세요</div>
+</div>
+
 
 <script type="module">
 /* ============ Firebase 설정 ============ */
@@ -1660,7 +1657,32 @@ window.addEventListener('hashchange',()=>{readHash();window.scrollTo(0,0);render
 
 let tt; function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300);}
 
+/* ============ 세로 고정 (아이폰은 가로로 돌리면 화면을 반대로 돌려서 세로처럼 보이게) ============ */
 try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('portrait').catch(()=>{});}catch(e){}
+function deviceAngle(){
+  if(typeof window.orientation==='number') return window.orientation;
+  const a=screen.orientation&&screen.orientation.angle; return a===270?-90:(a||0);
+}
+function applyRotation(){
+  const rot=document.getElementById('rot'); if(!rot)return;
+  const land=matchMedia('(orientation: landscape) and (max-height: 520px) and (pointer: coarse)').matches;
+  const ang=deviceAngle();
+  if(land&&(ang===90||ang===-90)){
+    const W=window.innerWidth, H=window.innerHeight;
+    rot.classList.add('rotated'); document.body.classList.add('rotated');
+    rot.style.width=H+'px'; rot.style.height=W+'px';
+    rot.style.transform=`translate(-50%,-50%) rotate(${-ang}deg)`;
+    rot.style.setProperty('--sat',ang===90?'env(safe-area-inset-left)':'env(safe-area-inset-right)');
+    rot.style.setProperty('--sab','0px');
+  }else{
+    rot.classList.remove('rotated'); document.body.classList.remove('rotated');
+    rot.style.width=rot.style.height=rot.style.transform='';
+    rot.style.removeProperty('--sat'); rot.style.removeProperty('--sab');
+  }
+}
+window.addEventListener('resize',applyRotation);
+window.addEventListener('orientationchange',()=>setTimeout(applyRotation,60));
+applyRotation();
 init();
 </script>
 </body>
