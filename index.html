@@ -1169,12 +1169,20 @@ function viewMe(){
   }
   if(paid.length)h+=`<div class="sec-h">최근 낸 것</div><section class="card">${paid.map(x=>`
     <div class="hrow"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${x.o.paidAt?fmtShort(x.o.paidAt)+' 입금':'입금'}</span><span class="ht">${won(amountOf(x.o))}</span><span class="pill green sm">완료</span></div>`).join('')}</section>`;
+  h+=myCoffeeHTML(mid);
   if(isAdmin()) h+=monthHTML();
   h+=luckHTML(mid);
   h+=pushCard();
   return h;
 }
 
+function myCoffeeHTML(mid){
+  const t=today(), ym=t.slice(0,7), y=t.slice(0,4), c={m:[0,0],y:[0,0],a:[0,0]};
+  dayList().forEach(d=>{if(d.date>t)return;const o=(d.orders||{})[mid];if(!o||!o.on)return;const a=amountOf(o);
+    c.a[0]++;c.a[1]+=a;if(d.date.startsWith(y)){c.y[0]++;c.y[1]+=a;}if(d.date.startsWith(ym)){c.m[0]++;c.m[1]+=a;}});
+  const cell=(k,v)=>`<div><div class="k">${k}</div><div class="v">${v[0]}잔</div><div class="k" style="margin-top:2px">${won(v[1])}</div></div>`;
+  return `<div class="sec-h">내가 마신 커피</div><section class="stats">${cell('이번 달',c.m)}${cell('올해',c.y)}${cell('전체',c.a)}</section>`;
+}
 function luckHTML(mid){
   const act=activeMembers(), wins=act.map(m=>({id:m.id,w:winCount(m.id)}));
   const total=wins.reduce((s,x)=>s+x.w,0), mine=winCount(mid);
