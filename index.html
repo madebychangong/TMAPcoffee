@@ -544,7 +544,7 @@ function setOn(date,mid,on){
   commit(ops,`${fmtShort(date)} ${nameOf(mid)} ${on?'체크':'체크 해제'}`);
 }
 function setAll(date,on){
-  if(!guard())return;
+  if(!guardAdmin())return;
   if(!S.days[date])return;
   const rel=[];
   const ops=[dayOp(date,d=>{Object.values(d.orders).forEach(o=>{o.on=on;if(!on&&o.couponId){rel.push(o.couponId);o.couponId=null;}});})];
@@ -1224,7 +1224,7 @@ function viewToday(){
   h+=`<section class="card rows">${ids.map(id=>rowHTML(date,id,day.orders[id])).join('')}</section>`;
   const missing=activeMembers().filter(m=>!day.orders[m.id]);
   if(missing.length)h+=`<div class="add-missing"><span class="hint">목록에 없는 멤버</span>${missing.map(m=>`<button class="chip" data-action="add-to-day" data-id="${esc(m.id)}">${small(I.plus)} ${esc(m.name)}</button>`).join('')}</div>`;
-  h+=`<div class="tools"><button class="btn small" data-action="draw">${I.dice} 쿠폰 추첨</button><button class="btn small" data-action="all-on">전원 체크</button><button class="btn small" data-action="all-off">전원 해제</button>${isAdmin()?'<button class="btn small danger" data-action="delete-day">이 날 삭제</button>':''}</div>
+  h+=`<div class="tools"><button class="btn small" data-action="draw">${I.dice} 쿠폰 추첨</button>${isAdmin()?'<button class="btn small" data-action="all-on">전원 체크</button><button class="btn small" data-action="all-off">전원 해제</button><button class="btn small danger" data-action="delete-day">이 날 삭제</button>':''}</div>
     <p class="hint center">이름을 누르면 체크·해제, ⋯ 를 누르면 메뉴·쿠폰·입금을 바꿔요.</p>`;
   return h;
 }
