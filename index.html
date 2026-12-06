@@ -1293,7 +1293,7 @@ function viewAdmin(){
   if(!order.length) h+='<section class="card empty sm"><p>아직 편집 기록이 없어요.</p></section>';
   else h+=`<section class="card">${order.map(k=>{const l=by[k], last=l[0].data, t=logTime(last);
     return `<button class="hrow" data-action="plog-sheet" data-id="${esc(k)}"><span class="hd" style="min-width:64px">${esc(k==='_'?'(미등록)':nameOf(k))}</span><span class="hc" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last.text||'')}</span><span class="pill gray sm">${l.length}건</span></button>`;}).join('')}</section>
-    <p class="hint">체크·메뉴 변경 같은 자잘한 편집은 빼고, 입금·쿠폰·게임·설정 같은 큰 일만 보여요. 마지막 활동: ${fmtTime(logTime(major[0].data))}</p>`;
+`;
   // 기기 목록
   const devs=Object.entries(S.devices).sort((a,b)=>(members().findIndex(m=>m.id===a[1].memberId))-(members().findIndex(m=>m.id===b[1].memberId)));
   const cnt={}; devs.forEach(([,d])=>{cnt[d.memberId]=(cnt[d.memberId]||0)+1;});
