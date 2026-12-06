@@ -303,9 +303,8 @@ body.rotated{overflow:hidden}
 </div>
 <nav class="tabs" aria-label="화면" id="tabs" hidden>
   <div class="tabs-in" id="tabs-in">
-    <button class="tab" data-action="tab" data-tab="me" id="me-tab" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.2-4 4.3-6 8-6s6.8 2 8 6"/></svg>내 장부</button>
+    <button class="tab" data-action="tab" data-tab="me" id="me-tab" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.2-4 4.3-6 8-6s6.8 2 8 6"/></svg>내 장부<span class="dot" id="settle-dot" hidden></span></button>
     <button class="tab" data-action="tab" data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1.3 12a1.5 1.5 0 0 1-1.5 1.3H8.8a1.5 1.5 0 0 1-1.5-1.3Z"/><path d="M5 5.5h14V8H5z"/><path d="M13 5.5 14.5 2H17"/></svg>오늘</button>
-    <button class="tab" data-action="tab" data-tab="settle" id="settle-tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M15.5 15h2"/></svg>정산<span class="dot" id="settle-dot" hidden></span></button>
     <button class="tab" data-action="tab" data-tab="coupons"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5V7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v1.5a2.5 2.5 0 0 0 0 5V15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-1.5a2.5 2.5 0 0 0 0-5Z" transform="translate(0 1)"/><path d="M14.5 7.5v9" stroke-dasharray="1.6 2"/></svg>쿠폰</button>
     <button class="tab" data-action="tab" data-tab="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13.5h3M13.5 13.5h3M7.5 17h3"/></svg>기록</button>
     <button class="tab" data-action="tab" data-tab="admin" hidden id="admin-tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6Z"/><path d="m9 12 2 2 4-4"/></svg>관리<span class="dot" id="admin-dot" hidden></span></button>
@@ -417,7 +416,7 @@ const I={
 const small=svg=>svg.replace('<svg','<svg width="14" height="14"');
 
 /* ============ 상태 ============ */
-const BASE_TABS=['today','settle','coupons','history'];
+const BASE_TABS=['today','coupons','history'];
 const S={
   uid:null,
   cfg:undefined, admins:[], days:{}, coupons:{},
@@ -1097,8 +1096,7 @@ function render(){
   $('#tabs').hidden=!showTabs;
   $('#admin-tab').hidden=!isAdmin();
   $('#me-tab').hidden=false;
-  $('#settle-tab').hidden=!isAdmin();
-  $('#tabs-in').style.setProperty('--tabn',isAdmin()?6:4);
+  $('#tabs-in').style.setProperty('--tabn',isAdmin()?5:4);
   $('#gear').hidden=true;
   document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-current',t.dataset.tab===curTab()?'page':'false'));
   const dm=(showTabs&&isAdmin())?debts():{}, n=Object.keys(dm).length, dot=$('#settle-dot');
@@ -1125,7 +1123,6 @@ function body(){
   const t=curTab();
   if(t==='me')return h+viewMe();
   if(t==='admin')return h+viewAdmin();
-  if(t==='settle')return h+viewSettle();
   if(t==='coupons')return h+viewCoupons();
   if(t==='history')return h+viewHistory();
   return h+viewToday();
@@ -1166,11 +1163,13 @@ function viewMe(){
   </section>`;
   if(list.length)h+=`<div class="sec-h"><span>날짜별 미입금</span><span>${list.length}건</span></div><section class="card">${list.map(x=>`
     <button class="hrow" data-action="go-day" data-date="${x.date}"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${esc(nameOf(x.to))}님에게</span><span class="ht" style="color:var(--red)">${won(amountOf(x.o))}</span></button>`).join('')}</section>`;
-  if(rk.length){
+  if(isAdmin()) h+=settleHTML();
+  else if(rk.length){
     h+=`<div class="sec-h"><span>내가 받을 돈</span><span>${won(rsum)}</span></div><section class="card">${rk.map(d=>{const l=recv[d],sm=l.reduce((s,x)=>s+amountOf(x.o),0);return `<button class="debt" data-action="settle-sheet" data-id="${esc(d)}" data-to="${esc(mid)}"><div class="debt-top"><span class="nm">${esc(nameOf(d))}</span><span class="amt red">${won(sm)}</span></div><div class="debt-sub">${l.length}잔</div></button>`;}).join('')}</section>`;
   }
   if(paid.length)h+=`<div class="sec-h">최근 낸 것</div><section class="card">${paid.map(x=>`
     <div class="hrow"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${x.o.paidAt?fmtShort(x.o.paidAt)+' 입금':'입금'}</span><span class="ht">${won(amountOf(x.o))}</span><span class="pill green sm">완료</span></div>`).join('')}</section>`;
+  if(isAdmin()) h+=monthHTML();
   h+=luckHTML(mid);
   h+=pushCard();
   return h;
@@ -1254,11 +1253,15 @@ function rowHTML(date,id,o){
   </div>`;
 }
 
-function viewSettle(){
+function settleHTML(){
   const all=debts(), byTo={};
   Object.entries(all).forEach(([mid,l])=>l.forEach(x=>{((byTo[x.to]||(byTo[x.to]={}))[mid]||(byTo[x.to][mid]=[])).push(x);}));
   const total=Object.values(all).flat().reduce((s,x)=>s+amountOf(x.o),0), cnt=Object.values(all).flat().length;
-  let h=`<section class="hero"><div class="k">밀린 돈 전체</div><div class="big">${won(total)}</div><div class="hs">${cnt?`${Object.keys(all).length}명 · ${cnt}잔이 밀려 있어요`:'모두 정산 끝! 깔끔해요'}</div></section>`;
+  let h=`<div class="sec-h"><span>전체 정산</span></div><section class="summary">
+    <div><div class="k">밀린 돈 전체</div><div class="v ${total?'red':'green'}">${total?won(total):'없음'}</div></div>
+    <div><div class="k">밀린 사람</div><div class="v">${Object.keys(all).length}명</div></div>
+    <div><div class="k">밀린 잔</div><div class="v">${cnt}잔</div></div>
+  </section>`;
   const tos=[...members().map(m=>m.id).filter(id=>byTo[id]),...Object.keys(byTo).filter(k=>!memberById(k))];
   tos.forEach(to=>{
     const rows=Object.entries(byTo[to]).map(([mid,l])=>({mid,count:l.length,sum:l.reduce((s,x)=>s+amountOf(x.o),0),oldest:l[0].date})).sort((a,b)=>b.sum-a.sum);
@@ -1272,6 +1275,10 @@ function viewSettle(){
   });
   const clean=activeMembers().filter(m=>!all[m.id]);
   if(clean.length)h+=`<div class="sec-h">낼 돈 없음</div><div class="chips">${clean.map(m=>`<span class="chip ok">${small(I.check)} ${esc(m.name)}</span>`).join('')}</div>`;
+  return h;
+}
+function monthHTML(){
+  let h='';
   const ym=today().slice(0,7), md=dayList().filter(d=>d.date.startsWith(ym));
   let mc=0,mt=0; md.forEach(d=>Object.values(d.orders||{}).forEach(o=>{if(o.on){mc++;mt+=amountOf(o);}}));
   h+=`<div class="sec-h">이번 달</div><section class="stats">
@@ -1698,7 +1705,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{const el=e.target.closest('[data-change]');if(el&&C[el.dataset.change])C[el.dataset.change](el);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)closeSheet();});
 function readHash(){const h=location.hash.slice(1);if(h==='admin-join'){S.adminJoin=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}if(h==='game'){S.wantGame=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}S.tab=['me',...BASE_TABS,'admin'].includes(h)?h:null;}
-function curTab(){const t=S.tab||(isAdmin()?'today':'me');if(t==='admin'&&!isAdmin())return 'today';if(t==='settle'&&!isAdmin())return 'me';return t;}
+function curTab(){const t=S.tab||(isAdmin()?'today':'me');if(t==='admin'&&!isAdmin())return 'today';if(t==='settle')return 'me';return t;}
 const canSeePay=(mid,date)=>isAdmin()||(S.me&&(S.me.memberId===mid||(date&&payerOf(S.days[date])===S.me.memberId)));
 window.addEventListener('hashchange',()=>{readHash();window.scrollTo(0,0);render();});
 
