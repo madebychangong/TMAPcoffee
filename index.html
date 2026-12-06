@@ -434,7 +434,7 @@ async function init(){
   catch(e){ console.error(e); S.conn='error'; S.err='Firebase를 불러오지 못했어요. 인터넷 연결을 확인해주세요.'; render(); return; }
   try{ S.uid=await API.signIn(); }
   catch(e){ console.error(e); S.conn='error'; S.err=String(e&&e.code||'').includes('operation-not-allowed')?'Firebase에서 익명 로그인이 꺼져 있어요. Authentication → 로그인 방법에서 "익명"을 켜주세요.':'로그인하지 못했어요. 잠시 후 다시 열어주세요.'; render(); return; }
-  const fail=e=>{console.error(e);S.conn='error';S.err='기록을 불러오지 못했어요. Firestore 보안 규칙이 붙여넣어졌는지 확인해주세요.';render();};
+  const fail=e=>{console.error(e);const c=String((e&&e.code)||'');S.conn='error';S.err=c.includes('permission-denied')?'읽기 권한이 없어요. Firestore 보안 규칙을 붙여넣고 "게시"했는지 확인해주세요.':(c.includes('not-found')||c.includes('failed-precondition'))?'Firestore Database가 아직 만들어지지 않았어요. Firebase 콘솔에서 데이터베이스를 만들어주세요.':'기록을 불러오지 못했어요. ('+(c||'알 수 없는 오류')+')';render();};
   const ready=k=>{S.ready[k]=true;if(Object.values(S.ready).every(Boolean)&&S.conn==='loading')S.conn='ok';render();};
   API.onDoc('config/main',d=>{S.cfg=d;ready('cfg');},fail);
   API.onDoc('config/admins',d=>{S.admins=(d&&Array.isArray(d.uids))?d.uids:[];syncAdminSubs();ready('admins');},fail);
