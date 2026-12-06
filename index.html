@@ -312,6 +312,9 @@ const FIREBASE_CONFIG = {
   appId: "1:1020098726113:web:67b977db8ed09cd856cfa0"
 };
 const FB_VERSION = '10.12.2';
+// 알림 설정 (둘 다 채워야 '알림 받기' 버튼이 보여요)
+const VAPID_KEY = '';   // Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서 키
+const PUSH_URL = '';    // Cloudflare Worker 주소
 
 /* ============ 저장소 연결 (앱으로 옮길 때 이 부분만 바꾸면 됨) ============ */
 async function firebaseAdapter(){
@@ -344,6 +347,11 @@ async function firebaseAdapter(){
         else b.set(ref(o.path),o.data);
       }
       await b.commit();
+    },
+    async pushToken(reg,vapidKey){
+      const M=await import(base+'firebase-messaging.js');
+      if(!(await M.isSupported())) throw new Error('unsupported');
+      return M.getToken(M.getMessaging(app),{vapidKey,serviceWorkerRegistration:reg});
     },
     serverTime:()=>F.serverTimestamp(),
     toDate:t=>(t&&typeof t.toDate==='function')?t.toDate():null
@@ -478,9 +486,9 @@ async function init(){
   API.onDoc('config/admins',d=>{S.admins=(d&&Array.isArray(d.uids))?d.uids:[];syncAdminSubs();ready('admins');},fail);
   API.onCol('days',list=>{const f={};list.forEach(x=>{if(DATE_RE.test(x.id))f[x.id]=x.data;});S.days=f;ready('days');},fail);
   API.onCol('coupons',list=>{const f={};list.forEach(x=>{f[x.id]=x.data;});S.coupons=f;ready('coupons');},fail);
-  API.onDoc('devices/'+S.uid,d=>{S.me=d;render();},fail);
+  API.onDoc('devices/'+S.uid,d=>{const first=S.me===undefined;S.me=d;render();if(first&&d&&pushOn&&pushReady()&&pushSupported())saveToken().catch(()=>{});},fail);
   API.onDoc('adminRequests/'+S.uid,d=>{S.myRequest=d;render();},()=>{});
-  API.onDoc('games/current',d=>{S.game=d;render();onGameChange();},e=>console.warn(e));
+  API.onDoc('games/current',d=>{S.game=d;render();onGameChange();if(S.wantGame&&S.me&&gameLive()&&!S.sheet){S.wantGame=false;openSheet('game',{});}},e=>console.warn(e));
 }
 function syncAdminSubs(){
   if(isAdmin()&&!adminSubs.length){
@@ -637,6 +645,38 @@ function removeDevice(uid){
   closeSheet(); toast('등록을 해제했어요');
 }
 
+/* ============ 알림 (카드·룰렛·사다리 시작/공개) ============ */
+const pushReady=()=>!!(VAPID_KEY&&PUSH_URL);
+const pushSupported=()=>('serviceWorker' in navigator)&&('Notification' in window)&&('PushManager' in window);
+let pushOn=(()=>{try{return localStorage.getItem('pushOn')==='1'&&('Notification' in window)&&Notification.permission==='granted';}catch(e){return false;}})();
+function notifyPush(){ if(!pushReady())return; fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}); }
+async function saveToken(){
+  const reg=await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+  const token=await API.pushToken(reg,VAPID_KEY);
+  await API.commit([{type:'set',path:'pushTokens/'+S.uid,data:{memberId:S.me.memberId,token,platform:PLATFORM,updatedAt:new Date().toISOString()}}]);
+}
+async function enablePush(){
+  if(!guard())return;
+  if(!pushSupported()){toast(IS_IOS&&!isStandalone()?'홈 화면에 추가한 앱에서 켤 수 있어요':'이 브라우저는 알림을 지원하지 않아요');return;}
+  let perm; try{perm=await Notification.requestPermission();}catch(e){perm='denied';}
+  if(perm!=='granted'){toast('알림이 허용되지 않았어요. 폰 설정에서 허용해 주세요');return;}
+  try{ await saveToken(); pushOn=true; try{localStorage.setItem('pushOn','1');}catch(e){} render(); toast('알림을 켰어요 🔔'); }
+  catch(e){ console.error(e); toast('알림을 켜지 못했어요. 홈 화면 앱에서 다시 해주세요'); }
+}
+async function disablePush(){
+  try{ await API.commit([{type:'delete',path:'pushTokens/'+S.uid}]); }catch(e){}
+  try{ const reg=await navigator.serviceWorker.getRegistration(); const sub=reg&&await reg.pushManager.getSubscription(); if(sub) await sub.unsubscribe(); }catch(e){}
+  pushOn=false; try{localStorage.removeItem('pushOn');}catch(e){} render(); toast('알림을 껐어요');
+}
+function pushCard(){
+  if(!pushReady())return '';
+  let inner;
+  if(pushOn) inner=`<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>🔔 알림 켜짐</b><div class="hint" style="margin:2px 0 0">게임이 시작되거나 결과가 나오면 알려드려요</div></div><button class="btn small" data-action="push-off">끄기</button></div>`;
+  else if(IS_IOS&&!isStandalone()) inner='<b>🔔 게임 알림</b><div class="hint" style="margin:4px 0 0">아이폰은 <b>홈 화면에 추가한 앱</b>에서 알림을 켤 수 있어요.</div>';
+  else inner='<b>🔔 게임 알림</b><div class="hint" style="margin:4px 0 8px">카드·룰렛·사다리가 시작되거나 결과가 나오면 알려드려요.</div><button class="btn small primary" data-action="push-on">알림 받기</button>';
+  return `<div class="sec-h">알림</div><section class="card" style="padding:14px 16px">${inner}</section>`;
+}
+
 /* ============ 처음 설정 ============ */
 function validBackup(o){
   if(!o||o.app!=='coffee-ledger'||!o.config||!Array.isArray(o.config.members)||!o.config.members.length) return false;
@@ -721,6 +761,7 @@ function applyDrawn(){
 }
 
 const GAME_INFO={card:['🃏','카드 뽑기','카드'],wheel:['🎡','룰렛','칸'],ladder:['🪜','사다리 타기','자리']};
+const eul=u=>u==='칸'?'을':'를';
 function paintWheel(cv,labels){
   const ctx=cv.getContext('2d'), W=cv.width, r=W/2-6, n=labels.length; ctx.clearRect(0,0,W,W);
   if(!n)return; const seg=Math.PI*2/n;
@@ -871,7 +912,7 @@ function startGame(kind){
   const cands=drawCandidates(a.sel); if(cands.length<2){toast('두 명 이상 골라주세요');return;}
   let ladder=null; if(kind==='ladder'){const L=makeLadder(cands.length);ladder={rows:L.rows,rungs:Object.keys(L.rungs)};}
   const data=stamp({gid:rid('g'),kind,status:'picking',day:today(),date:a.applyDate||today(),startedBy:S.uid,starterId:S.me.memberId,cands:cands.map(m=>m.id),picks:{},ladder,winnerId:null,winnerCard:null,spinDeg:null,prizeCol:null,applied:false,startedAt:new Date().toISOString()});
-  commit([{type:'set',path:'games/current',data}],`${GAME_INFO[kind][1]} 시작 (${cands.length}명)`);
+  commit([{type:'set',path:'games/current',data}],`${GAME_INFO[kind][1]} 시작 (${cands.length}명)`).then(ok=>{if(ok)notifyPush();});
   S.game=data; autoOpened=data.gid; openSheet('game',{});
 }
 function gameUpdate(fields,text){
@@ -907,7 +948,7 @@ function revealGame(){
   const extra={};
   if(kind==='wheel'){const seg=360/n;extra.spinDeg=360*7-((slot+0.5)*seg+(Math.random()-0.5)*seg*0.7);}
   if(kind==='ladder'){extra.prizeCol=traceLadder(gameLadder(g),slot).end;}
-  gameUpdate(Object.assign({status:'revealed',winnerId:w,winnerCard:slot,revealedAt:new Date().toISOString()},extra),`${GAME_INFO[kind][1]} 공개 → ${nameOf(w)} 당첨 (${n}명)`);
+  gameUpdate(Object.assign({status:'revealed',winnerId:w,winnerCard:slot,revealedAt:new Date().toISOString()},extra),`${GAME_INFO[kind][1]} 공개 → ${nameOf(w)} 당첨 (${n}명)`).then(()=>notifyPush());
 }
 function closeGame(text){
   const g=S.game; if(!g)return;
@@ -1074,6 +1115,7 @@ function viewMe(){
   if(paid.length)h+=`<div class="sec-h">최근 낸 것</div><section class="card">${paid.map(x=>`
     <div class="hrow"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${x.o.paidAt?fmtShort(x.o.paidAt)+' 입금':'입금'}</span><span class="ht">${won(amountOf(x.o))}</span><span class="pill green sm">완료</span></div>`).join('')}</section>`;
   h+=luckHTML(mid);
+  h+=pushCard();
   return h;
 }
 
@@ -1220,7 +1262,7 @@ function histPill(d,un){
   return '<span class="pill green sm">완료</span>';
 }
 function viewAdmin(){
-  let h='';
+  let h=pushCard();
   const reqs=Object.entries(S.requests);
   if(reqs.length) h+=`<div class="sec-h">관리자 승인 대기</div><section class="card">${reqs.map(([uid,r])=>`
     <div class="drow"><div class="dinfo"><div class="nm">${esc(nameOf(r.memberId))}</div><div class="dsub">${esc(r.platform||'')} · ${shortId(uid)}</div></div>
@@ -1330,7 +1372,7 @@ const SHEETS={
     if(GAME_INFO[drawMethod]){
       const [ic,nm,unit]=GAME_INFO[drawMethod];
       if(gameLive()){const gi=GAME_INFO[S.game.kind||'card'];stage=`<div class="card-intro"><b>${gi[0]} 진행 중인 ${gi[1]}이 있어요</b><br>${Object.keys(S.game.picks||{}).length}/${S.game.cands.length}명 골랐어요</div>`;btnTxt='진행 중인 게임 보러 가기';}
-      else{stage=`<div class="card-intro"><b>${ic} 다 같이 ${nm}</b><br>시작하면 켜진 사람 폰에 ${nm} 화면이 떠요.<br>각자 <b>내 ${unit}</b>를 고르면, 시작한 사람이 <b>한 번에 공개</b>해요.</div>`;btnTxt=`${ic} ${nm} 시작 (${ncand}명)`;}
+      else{stage=`<div class="card-intro"><b>${ic} 다 같이 ${nm}</b><br>시작하면 켜진 사람 폰에 ${nm} 화면이 떠요.<br>각자 <b>내 ${unit}${eul(unit)}</b> 고르면, 시작한 사람이 <b>한 번에 공개</b>해요.</div>`;btnTxt=`${ic} ${nm} 시작 (${ncand}명)`;}
     }
     else {stage='<div class="slot" id="slot" aria-live="polite">?</div>';btnTxt=`${I.dice} 추첨 시작`;}
     return `<h2>쿠폰 추첨</h2><div class="sub">켜진 사람 모두 같은 확률이에요. 당첨되면 ${dl} 커피에 쿠폰을 적용할 수 있어요</div>
@@ -1349,8 +1391,8 @@ const SHEETS={
     const p=Object.keys(picks).length, host=isHost(), canProxy=host||isAdmin(), me=S.me.memberId;
     let h=`<h2>${gic} ${gnm}</h2><div class="sub">${esc(nameOf(g.starterId))}님이 시작 · ${g.status==='picking'?`${p}/${n}명 골랐어요`:g.status==='revealed'?'결과 공개!':'끝났어요'}</div>`;
     if(g.status==='picking'){
-      if(g.cands.includes(me)&&picks[me]==null) h+=`<p class="hint" style="color:var(--ink);font-size:14px"><b>내 ${gunit}를 골라주세요.</b> 쿠폰은 공개할 때까지 아무도 몰라요.</p>`;
-      else if(picks[me]!=null) h+=`<p class="hint">${picks[me]+1}번 ${gunit}를 골랐어요. 공개를 기다려요!</p>`;
+      if(g.cands.includes(me)&&picks[me]==null) h+=`<p class="hint" style="color:var(--ink);font-size:14px"><b>내 ${gunit}${eul(gunit)} 골라주세요.</b> 쿠폰은 공개할 때까지 아무도 몰라요.</p>`;
+      else if(picks[me]!=null) h+=`<p class="hint">${picks[me]+1}번 ${gunit}${eul(gunit)} 골랐어요. 공개를 기다려요!</p>`;
       const left=g.cands.filter(id=>picks[id]==null);
       if(canProxy&&left.length) h+=`<div class="sec-h"><span>대신 골라주기</span><span>이름 → ${gunit} 순서로</span></div><div class="chips" style="margin-bottom:6px">${left.map(id=>`<button class="chip" aria-pressed="${a.proxy===id}" data-action="game-proxy" data-id="${esc(id)}">${esc(nameOf(id))}</button>`).join('')}${host?'<button class="chip" data-action="game-auto">🎲 남은 자리 자동 배정</button>':''}</div>`;
     }
@@ -1491,6 +1533,8 @@ const A={
   'game-proxy':d=>{const a=S.sheet&&S.sheet.args;if(!a)return;a.proxy=a.proxy===d.id?null:d.id;renderSheet(true,false);},
   'game-reveal':()=>revealGame(),
   'game-auto':()=>autoAssign(),
+  'push-on':()=>enablePush(),
+  'push-off':()=>disablePush(),
   'game-cancel':()=>{closeGame('카드 뽑기 취소');closeSheet();toast('카드 뽑기를 취소했어요');},
   'game-close':()=>{closeGame('카드 뽑기 종료 (적용 안 함)');closeSheet();},
   'game-apply':()=>applyGame(),
@@ -1555,7 +1599,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{const el=e.target.closest('[data-change]');if(el&&C[el.dataset.change])C[el.dataset.change](el);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)closeSheet();});
-function readHash(){const h=location.hash.slice(1);S.tab=['me',...BASE_TABS,'admin'].includes(h)?h:null;}
+function readHash(){const h=location.hash.slice(1);if(h==='game'){S.wantGame=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}S.tab=['me',...BASE_TABS,'admin'].includes(h)?h:null;}
 function curTab(){const t=S.tab||(isAdmin()?'today':'me');if(t==='admin'&&!isAdmin())return 'today';if(t==='me'&&isAdmin())return 'today';if(t==='settle'&&!isAdmin())return 'me';return t;}
 const canSeePay=mid=>isAdmin()||(S.me&&S.me.memberId===mid);
 window.addEventListener('hashchange',()=>{readHash();window.scrollTo(0,0);render();});

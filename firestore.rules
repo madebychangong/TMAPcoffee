@@ -85,6 +85,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 알림 받을 기기 토큰: 자기 것만 저장
+    match /pushTokens/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if registered() && request.auth.uid == uid && request.resource.data.memberId is string;
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
     // 편집 기록: 등록한 기기는 자기 이름으로만 남길 수 있고, 읽기는 관리자만
     match /logs/{id} {
       allow read: if isAdmin();
