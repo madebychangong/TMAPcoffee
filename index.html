@@ -454,9 +454,12 @@ function stamp(o){o.lastEditBy=S.uid;o.lastEditAt=new Date().toISOString();retur
 function dayOp(date,fn){const nx=clone(S.days[date]);fn(nx);return {type:'set',path:'days/'+date,data:stamp(nx)};}
 function couponOp(id,fn){const nx=clone(S.coupons[id]);fn(nx);return {type:'set',path:'coupons/'+id,data:stamp(nx)};}
 function logOp(text){return {type:'add',col:'logs',data:{uid:S.uid,memberId:S.me?S.me.memberId:null,name:S.me?myName():'',platform:PLATFORM,text,at:API.serverTime(),clientAt:new Date().toISOString()}};}
+// 큰 틀이 아닌 자잘한 편집(체크, 메뉴·금액 변경, 자리 고르기 등)은 편집 기록에 남기지 않음
+const MINOR_RE=/( 체크$| 체크 해제$|전원 체크|전원 체크 해제| 메뉴 → | 금액 → |목록에 추가|: .+ \d+번 (카드|칸|자리)|자리 자동 배정)/;
+const isMinor=t=>MINOR_RE.test(String(t||''));
 async function commit(ops,text){
   if(!ops.length)return false;
-  try{ await API.commit([...ops,logOp(text)]); return true; }
+  try{ await API.commit(isMinor(text)?ops:[...ops,logOp(text)]); return true; }
   catch(e){ onWriteError(e); return false; }
 }
 function onWriteError(e){
@@ -495,7 +498,7 @@ function syncAdminSubs(){
     const soft=e=>console.warn(e);
     adminSubs.push(API.onCol('devices',l=>{const f={};l.forEach(x=>{f[x.id]=x.data;});S.devices=f;render();},soft));
     adminSubs.push(API.onCol('adminRequests',l=>{const f={};l.forEach(x=>{f[x.id]=x.data;});S.requests=f;render();},soft));
-    adminSubs.push(API.onCol('logs',l=>{S.logs=l;render();},soft,{orderBy:'clientAt',dir:'desc',limit:300}));
+    adminSubs.push(API.onCol('logs',l=>{S.logs=l;render();},soft,{orderBy:'clientAt',dir:'desc',limit:1000}));
   }else if(!isAdmin()&&adminSubs.length){
     adminSubs.splice(0).forEach(un=>{try{un();}catch(e){}});
     S.devices={};S.requests={};S.logs=[];
@@ -928,7 +931,8 @@ function startGame(kind){
   S.game=data; autoOpened=data.gid; openSheet('game',{});
 }
 function gameUpdate(fields,text){
-  return API.commit([{type:'update',path:'games/current',data:Object.assign({lastEditBy:S.uid,lastEditAt:new Date().toISOString()},fields)},logOp(text)]).catch(onWriteError);
+  const op={type:'update',path:'games/current',data:Object.assign({lastEditBy:S.uid,lastEditAt:new Date().toISOString()},fields)};
+  return API.commit(isMinor(text)?[op]:[op,logOp(text)]).catch(onWriteError);
 }
 function pickCard(idx){
   if(!guard())return;
@@ -1273,6 +1277,8 @@ function histPill(d,un){
   if(owes(S.me.memberId,o)) return '<span class="pill red sm">내 미입금</span>';
   return '<span class="pill green sm">완료</span>';
 }
+const logTime=d=>API.toDate(d.at)||new Date(d.clientAt||Date.now());
+const majorLogs=()=>S.logs.filter(l=>!isMinor(l.data.text));
 function viewAdmin(){
   let h=pushCard();
   const reqs=Object.entries(S.requests);
@@ -1280,14 +1286,14 @@ function viewAdmin(){
     <div class="drow"><div class="dinfo"><div class="nm">${esc(nameOf(r.memberId))}</div><div class="dsub">${esc(r.platform||'')} · ${shortId(uid)}</div></div>
     <button class="btn small" data-action="reject-admin" data-uid="${esc(uid)}">거절</button><button class="btn small primary" data-action="approve-admin" data-uid="${esc(uid)}">승인</button></div>`).join('')}</section>`;
   // 편집 기록
-  const people=[...new Set(S.logs.map(l=>l.data.memberId).filter(Boolean))];
-  const logs=S.logs.filter(l=>S.logFilter==='all'||l.data.memberId===S.logFilter);
-  h+=`<div class="sec-h"><span>편집 기록</span><span>나만 보여요</span></div>
-    <div class="chips" style="margin-bottom:8px"><button class="chip" aria-pressed="${S.logFilter==='all'}" data-action="log-filter" data-id="all">전체</button>${people.map(p=>`<button class="chip" aria-pressed="${S.logFilter===p}" data-action="log-filter" data-id="${esc(p)}">${esc(nameOf(p))}</button>`).join('')}</div>`;
-  if(!logs.length) h+='<section class="card empty sm"><p>아직 편집 기록이 없어요.</p></section>';
-  else h+=`<section class="card">${logs.slice(0,150).map(l=>{
-    const d=l.data, t=API.toDate(d.at)||new Date(d.clientAt||Date.now());
-    return `<div class="lrow"><div class="lmeta"><span>${fmtTime(t)}</span><b>${esc(d.name||nameOf(d.memberId))}</b><span>${esc(d.platform||'')} · ${shortId(d.uid)}</span></div><div class="ltext">${esc(d.text||'')}</div></div>`;}).join('')}</section>`;
+  const major=majorLogs(), by={};
+  major.forEach(l=>{const k=l.data.memberId||'_';(by[k]||(by[k]=[])).push(l);});
+  const order=[...members().map(m=>m.id).filter(id=>by[id]),...Object.keys(by).filter(k=>!memberById(k))];
+  h+=`<div class="sec-h"><span>편집 기록 · 사람별</span><span>나만 보여요</span></div>`;
+  if(!order.length) h+='<section class="card empty sm"><p>아직 편집 기록이 없어요.</p></section>';
+  else h+=`<section class="card">${order.map(k=>{const l=by[k], last=l[0].data, t=logTime(last);
+    return `<button class="hrow" data-action="plog-sheet" data-id="${esc(k)}"><span class="hd" style="min-width:64px">${esc(k==='_'?'(미등록)':nameOf(k))}</span><span class="hc" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last.text||'')}</span><span class="pill gray sm">${l.length}건</span></button>`;}).join('')}</section>
+    <p class="hint">체크·메뉴 변경 같은 자잘한 편집은 빼고, 입금·쿠폰·게임·설정 같은 큰 일만 보여요. 마지막 활동: ${fmtTime(logTime(major[0].data))}</p>`;
   // 기기 목록
   const devs=Object.entries(S.devices).sort((a,b)=>(members().findIndex(m=>m.id===a[1].memberId))-(members().findIndex(m=>m.id===b[1].memberId)));
   const cnt={}; devs.forEach(([,d])=>{cnt[d.memberId]=(cnt[d.memberId]||0)+1;});
@@ -1480,6 +1486,15 @@ const SHEETS={
       <div class="field"><label for="sn-price">기본 가격 (원)</label><input type="number" inputmode="numeric" id="sn-price" value="1800"></div>
       <div class="btn-row"><button class="btn" data-action="close-sheet">취소</button><button class="btn primary" data-action="setup-new-go">시작하기</button></div>`;
   },
+  plog({id}){
+    const list=majorLogs().filter(l=>(l.data.memberId||'_')===id);
+    const devs=[...new Set(list.map(l=>`${l.data.platform||''} ${shortId(l.data.uid)}`))];
+    let h=`<h2>${esc(id==='_'?'(미등록)':nameOf(id))}님 편집 기록</h2><div class="sub">${list.length}건 · 사용한 기기 ${devs.length}대</div>`;
+    if(devs.length>1) h+=`<p class="hint">기기: ${devs.map(esc).join(' / ')}</p>`;
+    if(!list.length) h+='<p class="hint">기록이 없어요.</p>';
+    else h+=`<section class="card">${list.map(l=>{const d=l.data;return `<div class="lrow"><div class="lmeta"><span>${fmtTime(logTime(d))}</span><span>${esc(d.platform||'')} · ${shortId(d.uid)}</span></div><div class="ltext">${esc(d.text||'')}</div></div>`;}).join('')}</section>`;
+    return h+closeRow;
+  },
   pusherr(a){
     return `<h2>알림을 켜지 못했어요</h2><p>${esc(a.hint)}</p><div class="card" style="padding:12px 14px;margin:10px 0"><div class="k">단계</div><div style="font-weight:700">${esc(a.step)}</div><div class="k" style="margin-top:8px">오류 내용</div><div style="font-size:13px;word-break:break-all;font-family:ui-monospace,Menlo,monospace">${esc(a.code)}</div></div><p class="hint">이 화면을 캡처해서 보내주시면 원인을 바로 찾을 수 있어요.</p>${closeRow}`;
   },
@@ -1599,7 +1614,7 @@ const A={
   'reject-admin':d=>rejectAdmin(d.uid),
   'device-sheet':d=>openSheet('device',{uid:d.uid}),
   'device-remove':d=>{if(S.sheet&&S.sheet.args.confirm)removeDevice(d.uid);else{S.sheet.args.confirm=true;renderSheet(true,false);}},
-  'log-filter':d=>{S.logFilter=d.id;render();}
+  'plog-sheet':d=>openSheet('plog',{id:d.id})
 };
 const C={
   'custom-name':el=>{if(!guard())return;const v=el.value.trim();if(!v)return;const date=el.dataset.date,mid=el.dataset.mid,o=S.days[date]&&S.days[date].orders[mid];if(!o||(o.menuId==='custom'&&o.name===v))return;commit([dayOp(date,d=>{const x=d.orders[mid];x.menuId='custom';x.name=v;x.on=true;})],`${fmtShort(date)} ${nameOf(mid)} 메뉴 → ${v} (직접 입력)`);setTimeout(()=>{const i=$('#price-input');if(i){i.focus();i.select();}},80);},
