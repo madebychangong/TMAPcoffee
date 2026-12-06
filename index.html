@@ -94,6 +94,11 @@ b{font-weight:700}
 .nm{font-weight:700;font-size:16px}
 .mn{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .row.off .nm{color:var(--muted);text-decoration:line-through}
+.tk{flex:none;display:inline-flex;align-items:center;gap:4px;height:34px;min-width:36px;justify-content:center;padding:0 8px;border-radius:999px;border:1.5px dashed var(--line);color:var(--muted);font-size:12px;font-weight:700}
+.tk svg{width:16px;height:16px}
+.tk.on{background:var(--gold-soft);border:1.5px solid var(--gold);color:var(--gold)}
+.opt.custom{flex-direction:column;align-items:stretch;gap:6px;cursor:default}
+.opt.custom label{font-size:12.5px}
 .more{flex:none;width:38px;height:44px;border-radius:10px;color:var(--muted);display:grid;place-items:center}
 .more svg{width:22px;height:22px}
 
@@ -827,11 +832,12 @@ function myDayCell(day){
 function rowHTML(date,id,o){
   const amt=amountOf(o); let right='';
   if(o.on){
-    if(o.couponId) right=`<span class="pill gold">${I.ticket} 쿠폰</span>`;
-    else if(isPayer(id)) right='<span class="pill blue">결제자</span>';
-    else if(amt>0&&canSeePay(id)) right=`<button class="pill ${o.paid?'green':'red'}" data-action="toggle-paid" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 입금 상태 바꾸기">${o.paid?'입금완료':'미입금'}</button>`;
+    right=`<button class="tk${o.couponId?' on':''}" data-action="coupon-quick" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 쿠폰 ${o.couponId?'취소':'등록'}">${I.ticket}${o.couponId?'쿠폰':''}</button>`;
+    if(o.couponId) {}
+    else if(isPayer(id)) right+='<span class="pill blue">결제자</span>';
+    else if(amt>0&&canSeePay(id)) right+=`<button class="pill ${o.paid?'green':'red'}" data-action="toggle-paid" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 입금 상태 바꾸기">${o.paid?'입금완료':'미입금'}</button>`;
   }
-  const sub=o.on?`${esc(o.name)} · ${o.couponId?'0원':won(o.price)}`:'안 마심';
+  const sub=o.on?`${o.couponId?'0원':won(o.price)} · ${esc(o.name)}`:'안 마심';
   return `<div class="row ${o.on?'on':'off'}">
     <button class="row-main" data-action="toggle" data-id="${esc(id)}" aria-pressed="${o.on}">
       <span class="stamp${S.just===id?' just':''}">${I.check}</span>
@@ -964,7 +970,9 @@ const SHEETS={
     const menus=(S.cfg&&S.cfg.menus)||[], avail=unusedCoupons(mid), payer=isPayer(mid), amt=amountOf(o);
     let h=`<h2>${esc(nameOf(mid))}</h2><div class="sub">${fmtDay(date)} · ${o.on?(o.couponId?'쿠폰 사용 · 0원':won(amt)):'안 마심'}</div>
       <div class="seg"><button aria-pressed="${o.on}" data-action="set-on" data-date="${date}" data-mid="${esc(mid)}" data-on="1">마셨어요</button><button aria-pressed="${!o.on}" data-action="set-on" data-date="${date}" data-mid="${esc(mid)}" data-on="0">안 마셨어요</button></div>`;
-    h+=`<div class="sec-h">메뉴</div><div class="opts">${menus.map(m=>`<button class="opt" aria-pressed="${o.menuId===m.id}" data-action="set-menu" data-date="${date}" data-mid="${esc(mid)}" data-menu="${esc(m.id)}"><span>${esc(m.name)}</span><span class="opt-p">${m.price==null?'금액 직접 입력':won(m.price)}</span></button>`).join('')}</div>
+    const fixed=menus.filter(m=>m.price!=null), isCustom=!fixed.some(m=>m.id===o.menuId);
+    h+=`<div class="sec-h">메뉴</div><div class="opts">${fixed.map(m=>`<button class="opt" aria-pressed="${o.menuId===m.id}" data-action="set-menu" data-date="${date}" data-mid="${esc(mid)}" data-menu="${esc(m.id)}"><span>${esc(m.name)}</span><span class="opt-p">${won(m.price)}</span></button>`).join('')}
+      <div class="opt custom" aria-pressed="${isCustom}"><label for="name-input">직접 입력 (다른 브랜드, 티 등)</label><input id="name-input" type="text" placeholder="예: 스타벅스 아메리카노" value="${isCustom?esc(o.name):''}" data-change="custom-name" data-date="${date}" data-mid="${esc(mid)}"></div></div>
       <div class="field"><label for="price-input">이 잔 금액 (원)</label><input id="price-input" type="number" inputmode="numeric" min="0" step="100" value="${Number(o.price)||0}" data-change="price" data-date="${date}" data-mid="${esc(mid)}"></div>`;
     h+='<div class="sec-h">쿠폰</div>';
     if(o.couponId)h+=`<button class="btn gold block" data-action="coupon-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 쿠폰 사용 중 · 눌러서 취소</button>`;
@@ -1109,6 +1117,7 @@ const A={
   'set-paid':d=>setPaid(d.date,d.mid,d.paid==='1'),
   'coupon-apply':d=>couponToggle(d.date,d.mid),
   'coupon-new-apply':d=>couponNewApply(d.date,d.mid),
+  'coupon-quick':d=>{const o=S.days[d.date]&&S.days[d.date].orders[d.id];if(!o)return;if(o.couponId||unusedCoupons(d.id).length)couponToggle(d.date,d.id);else couponNewApply(d.date,d.id);},
   'add-to-day':d=>{if(!guard())return;commit([dayOp(S.date,x=>{x.orders[d.id]=newOrder(defaultMenu());})],`${fmtShort(S.date)} ${nameOf(d.id)} 목록에 추가`);},
   'all-on':()=>setAll(S.date,true),
   'all-off':()=>setAll(S.date,false),
@@ -1166,6 +1175,7 @@ const A={
   'log-filter':d=>{S.logFilter=d.id;render();}
 };
 const C={
+  'custom-name':el=>{if(!guard())return;const v=el.value.trim();if(!v)return;const date=el.dataset.date,mid=el.dataset.mid,o=S.days[date]&&S.days[date].orders[mid];if(!o||(o.menuId==='custom'&&o.name===v))return;commit([dayOp(date,d=>{const x=d.orders[mid];x.menuId='custom';x.name=v;x.on=true;})],`${fmtShort(date)} ${nameOf(mid)} 메뉴 → ${v} (직접 입력)`);setTimeout(()=>{const i=$('#price-input');if(i){i.focus();i.select();}},80);},
   price:el=>{if(!guard())return;const v=Math.max(0,Math.round(Number(el.value)||0));const o=S.days[el.dataset.date]&&S.days[el.dataset.date].orders[el.dataset.mid];if(!o||Number(o.price)===v)return;commit([dayOp(el.dataset.date,d=>{d.orders[el.dataset.mid].price=v;})],`${fmtShort(el.dataset.date)} ${nameOf(el.dataset.mid)} 금액 → ${won(v)}`);toast(`${won(v)}으로 바꿨어요`);},
   'coupon-winner':el=>{if(!guard())return;const id=el.dataset.id;commit([couponOp(id,c=>{c.winnerId=el.value||null;if(!c.drawnAt)c.drawnAt=today();})],`쿠폰 당첨자 변경 → ${nameOf(el.value)}`);toast('당첨자를 바꿨어요');},
   'import-file':el=>{const f=el.files&&el.files[0];if(!f)return;f.text().then(t=>{const ta=$('#import-text');if(ta)ta.value=t;});}
