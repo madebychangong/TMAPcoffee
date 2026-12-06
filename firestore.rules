@@ -1,0 +1,85 @@
+rules_version = '2';
+
+// 커피 장부 보안 규칙
+// - 읽기: 누구나 (편집 기록, 기기 목록은 관리자만)
+// - 편집: 이름을 등록한 기기만 (누가 고쳤는지 lastEditBy 로 강제 기록)
+// - 설정 변경, 날짜 삭제, 쿠폰 삭제, 기기 관리: 관리자만
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function adminsPath() {
+      return /databases/$(database)/documents/config/admins;
+    }
+    function isAdmin() {
+      return signedIn()
+        && exists(adminsPath())
+        && request.auth.uid in get(adminsPath()).data.uids;
+    }
+    // 쓰기 규칙 안에서만 사용 (같은 묶음 저장에서 막 등록한 기기도 인정)
+    function registered() {
+      return signedIn()
+        && existsAfter(/databases/$(database)/documents/devices/$(request.auth.uid));
+    }
+    function stamped() {
+      return request.resource.data.lastEditBy == request.auth.uid;
+    }
+
+    // 관리자 목록: 맨 처음 한 번은 아무나 자기 자신만 넣어서 만들 수 있음
+    match /config/admins {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uids == [request.auth.uid];
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // 멤버, 메뉴, 가격, 추첨 방식
+    match /config/main {
+      allow read: if true;
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // 기기별 등록 이름: 한 번 정하면 바꿀 수 없음 (수정 금지)
+    match /devices/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.memberId is string;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // 관리자 기기 추가 요청
+    match /adminRequests/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if registered() && request.auth.uid == uid;
+      allow update: if false;
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    // 날짜별 기록
+    match /days/{date} {
+      allow read: if true;
+      allow create, update: if registered() && stamped();
+      allow delete: if isAdmin();
+    }
+
+    // 쿠폰
+    match /coupons/{id} {
+      allow read: if true;
+      allow create, update: if registered() && stamped();
+      allow delete: if isAdmin();
+    }
+
+    // 편집 기록: 등록한 기기는 자기 이름으로만 남길 수 있고, 읽기는 관리자만
+    match /logs/{id} {
+      allow read: if isAdmin();
+      allow create: if registered() && request.resource.data.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+  }
+}
