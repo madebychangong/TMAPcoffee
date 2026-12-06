@@ -244,6 +244,11 @@ label{font-size:13px;font-weight:600;color:var(--muted)}
 canvas.ladder{width:100%;height:auto;display:block;margin:12px 0;background:var(--bg);border-radius:16px}
 .card-intro{margin:14px 0;padding:18px;border-radius:16px;background:var(--gold-soft);text-align:center;font-size:14px;line-height:1.6}
 .game-note b{font-size:14px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px;margin:12px 0 4px}
+.slotbtn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:12px;border:1.5px dashed var(--line);background:var(--surface);font-size:12px;color:var(--muted)}
+.slotbtn b{font-family:var(--font-display);font-weight:400;font-size:20px;color:var(--brew)}
+.slotbtn.taken{border-style:solid;background:var(--brew-soft);color:var(--ink);font-weight:700}
+.slotbtn.mine{box-shadow:0 0 0 3px var(--gold)}
 .gcards{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:10px;margin:14px 0 6px;perspective:900px}
 .gcard{position:relative;aspect-ratio:3/4;border-radius:14px;padding:0}
 .gcard:disabled{cursor:default;opacity:1}
@@ -715,6 +720,42 @@ function applyDrawn(){
   if(applyCouponTo(a.applyDate||today(),a.winnerId,'추첨')) closeSheet();
 }
 
+const GAME_INFO={card:['🃏','카드 뽑기','카드'],wheel:['🎡','룰렛','칸'],ladder:['🪜','사다리 타기','자리']};
+function paintWheel(cv,labels){
+  const ctx=cv.getContext('2d'), W=cv.width, r=W/2-6, n=labels.length; ctx.clearRect(0,0,W,W);
+  if(!n)return; const seg=Math.PI*2/n;
+  labels.forEach((t,i)=>{
+    let [bg,fg]=WHEEL_COLORS[i%WHEEL_COLORS.length]; if(n>1&&i===n-1&&i%WHEEL_COLORS.length===0){bg='#B07040';fg='#fff';}
+    const a0=-Math.PI/2+i*seg;
+    ctx.beginPath();ctx.moveTo(W/2,W/2);ctx.arc(W/2,W/2,r,a0,a0+seg);ctx.closePath();ctx.fillStyle=bg;ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=3;ctx.stroke();
+    ctx.save();ctx.translate(W/2,W/2);ctx.rotate(a0+seg/2);ctx.fillStyle=fg;ctx.font=`700 ${n>6?30:36}px 'IBM Plex Sans KR',sans-serif`;ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText(t,r-26,0);ctx.restore();
+  });
+  ctx.beginPath();ctx.arc(W/2,W/2,34,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+  ctx.font="700 34px sans-serif";ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('☕',W/2,W/2+2);
+}
+function paintLadder(cv,L,tops,progress,winnerSlot,prizeCol){
+  const n=L.n, ctx=cv.getContext('2d'), g=ladderGeom(cv,L), dark=matchMedia('(prefers-color-scheme: dark)').matches;
+  const ink=dark?'#F2EEEA':'#1D1B1A', line=dark?'#6b6460':'#B9AFA6';
+  ctx.clearRect(0,0,g.W,g.H); ctx.lineCap='round';ctx.strokeStyle=line;ctx.lineWidth=6;
+  for(let c=0;c<n;c++){ctx.beginPath();ctx.moveTo(g.x(c),g.y(0));ctx.lineTo(g.x(c),g.y(L.rows+1));ctx.stroke();}
+  Object.keys(L.rungs).forEach(k=>{const [r,c]=k.split(':').map(Number);ctx.beginPath();ctx.moveTo(g.x(c),g.y(r+1));ctx.lineTo(g.x(c+1),g.y(r+1));ctx.stroke();});
+  ctx.font="700 26px 'IBM Plex Sans KR',sans-serif";ctx.textAlign='center';ctx.textBaseline='middle';
+  tops.forEach((t,i)=>{ctx.fillStyle=ink;ctx.fillText(t,g.x(i),32);});
+  if(progress>0){
+    for(let i=0;i<n;i++){
+      const {pts}=traceLadder(L,i); const segs=[];let total=0;
+      for(let k=1;k<pts.length;k++){const p0=[g.x(pts[k-1][0]),g.y(pts[k-1][1])],p1=[g.x(pts[k][0]),g.y(pts[k][1])];const len=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]);segs.push([p0,p1,len]);total+=len;}
+      let remain=total*Math.min(1,progress); const isW=progress>=1&&i===winnerSlot;
+      ctx.strokeStyle=isW?'#E2A400':LCOL[i%LCOL.length];ctx.lineWidth=isW?14:8;ctx.globalAlpha=progress>=1&&!isW?0.35:1;
+      ctx.beginPath();ctx.moveTo(segs[0][0][0],segs[0][0][1]);
+      for(const [p0,p1,len] of segs){if(remain<=0)break;const t=Math.min(1,remain/len);ctx.lineTo(p0[0]+(p1[0]-p0[0])*t,p0[1]+(p1[1]-p0[1])*t);remain-=len;}
+      ctx.stroke();ctx.globalAlpha=1;
+    }
+  }
+  for(let c=0;c<n;c++){const done=progress>=1,prize=c===prizeCol;ctx.font=`700 ${done&&prize?30:26}px 'IBM Plex Sans KR',sans-serif`;ctx.fillStyle=done?(prize?'#C98B00':(dark?'#8a837d':'#9a918a')):ink;ctx.fillText(done?(prize?'🎟쿠폰':'꽝'):'?',g.x(c),g.H-32);}
+}
+const shortName=nm=>nm.length>3?nm.slice(-2):nm;
 function drawWheel(){
   const cv=$('#wheel'); if(!cv||!S.sheet)return;
   const cands=drawCandidates(S.sheet.args.sel), ctx=cv.getContext('2d'), W=cv.width, r=W/2-6;
@@ -749,7 +790,10 @@ function ladderKey(cands){return cands.map(m=>m.id).join(',');}
 function makeLadder(n){
   const rows=Math.max(8,n+5), rungs={};
   for(let r=0;r<rows;r++) for(let c=0;c<n-1;c++){ if(rungs[r+':'+(c-1)])continue; if(Math.random()<0.42) rungs[r+':'+c]=1; }
-  for(let c=0;c<n-1;c++){ let has=false; for(let r=0;r<rows;r++) if(rungs[r+':'+c]) has=true; if(!has){const r=1+rnd(rows-2); if(!rungs[r+':'+(c-1)]&&!rungs[r+':'+(c+1)]) rungs[r+':'+c]=1;} }
+  for(let c=0;c<n-1;c++){
+    let cnt=0; for(let r=0;r<rows;r++) if(rungs[r+':'+c]) cnt++;
+    for(let t=0;t<80&&cnt<2;t++){const r=rnd(rows); if(!rungs[r+':'+c]&&!rungs[r+':'+(c-1)]&&!rungs[r+':'+(c+1)]){rungs[r+':'+c]=1;cnt++;}}
+  }
   return {n,rows,rungs};
 }
 function traceLadder(L,start){
@@ -813,20 +857,21 @@ function runLadder(cands,winner,finish){
 function postSheetRender(){
   if(!S.sheet)return;
   if(S.sheet.type==='draw'&&!S.sheet.args.phase){ if($('#wheel'))drawWheel(); if($('#ladder'))drawLadder(0); }
-  if(S.sheet.type==='game') flipCards();
+  if(S.sheet.type==='game') gameStage();
 }
 
 /* ---- 카드 뽑기 (다 같이) ---- */
 const gameLive=()=>{const g=S.game;return !!(g&&g.status!=='closed'&&g.day===today());};
 const isHost=()=>!!(S.game&&S.game.startedBy===S.uid);
 let flipSeen=null, autoOpened=null;
-function startCardGame(){
+function startGame(kind){
   if(!guard())return;
   const a=S.sheet&&S.sheet.args; if(!a)return;
-  if(gameLive()){openSheet('game');return;}
+  if(gameLive()){openSheet('game',{});return;}
   const cands=drawCandidates(a.sel); if(cands.length<2){toast('두 명 이상 골라주세요');return;}
-  const data=stamp({gid:rid('g'),status:'picking',day:today(),date:a.applyDate||today(),startedBy:S.uid,starterId:S.me.memberId,cands:cands.map(m=>m.id),picks:{},winnerId:null,winnerCard:null,applied:false,startedAt:new Date().toISOString()});
-  commit([{type:'set',path:'games/current',data}],`카드 뽑기 시작 (${cands.length}명)`);
+  let ladder=null; if(kind==='ladder'){const L=makeLadder(cands.length);ladder={rows:L.rows,rungs:Object.keys(L.rungs)};}
+  const data=stamp({gid:rid('g'),kind,status:'picking',day:today(),date:a.applyDate||today(),startedBy:S.uid,starterId:S.me.memberId,cands:cands.map(m=>m.id),picks:{},ladder,winnerId:null,winnerCard:null,spinDeg:null,prizeCol:null,applied:false,startedAt:new Date().toISOString()});
+  commit([{type:'set',path:'games/current',data}],`${GAME_INFO[kind][1]} 시작 (${cands.length}명)`);
   S.game=data; autoOpened=data.gid; openSheet('game',{});
 }
 function gameUpdate(fields,text){
@@ -839,17 +884,30 @@ function pickCard(idx){
   const who=(proxy&&(isHost()||isAdmin()))?proxy:S.me.memberId;
   if(!g.cands.includes(who)){toast((isHost()||isAdmin())?'위에서 대신 고를 사람을 먼저 눌러주세요':'이번 카드 뽑기 참여자가 아니에요');return;}
   if(g.picks&&g.picks[who]!=null){toast(`${nameOf(who)}님은 이미 골랐어요`);return;}
-  if(Object.values(g.picks||{}).includes(idx)){toast('이미 다른 사람이 고른 카드예요');return;}
+  if(Object.values(g.picks||{}).includes(idx)){toast('이미 다른 사람이 고른 자리예요');return;}
   if(S.sheet)S.sheet.args.proxy=null;
-  gameUpdate({['picks.'+who]:idx},`카드 뽑기: ${nameOf(who)} ${idx+1}번 카드${who!==S.me.memberId?' (대신 고름)':''}`);
+  const gi=GAME_INFO[g.kind||'card'];gameUpdate({['picks.'+who]:idx},`${gi[1]}: ${nameOf(who)} ${idx+1}번 ${gi[2]}${who!==S.me.memberId?' (대신 고름)':''}`);
+}
+function gameLadder(g){const r={};(g.ladder&&g.ladder.rungs||[]).forEach(k=>{r[k]=1;});return {n:g.cands.length,rows:(g.ladder&&g.ladder.rows)||8,rungs:r};}
+function autoAssign(){
+  const g=S.game; if(!g||g.status!=='picking')return;
+  if(!(isHost()||isAdmin())){toast('게임을 시작한 사람만 할 수 있어요');return;}
+  const taken=new Set(Object.values(g.picks||{})), free=[...Array(g.cands.length).keys()].filter(i=>!taken.has(i)), left=g.cands.filter(id=>g.picks[id]==null);
+  if(!left.length)return;
+  for(let i=free.length-1;i>0;i--){const j=rnd(i+1);[free[i],free[j]]=[free[j],free[i]];}
+  const f={}; left.forEach((id,k)=>{f['picks.'+id]=free[k];});
+  gameUpdate(f,`${GAME_INFO[g.kind||'card'][1]}: 남은 ${left.length}명 자리 자동 배정 (${left.map(nameOf).join(', ')})`);
 }
 function revealGame(){
   if(!guard())return;
   const g=S.game; if(!g||g.status!=='picking')return;
   if(!isHost()){toast('게임을 시작한 사람만 공개할 수 있어요');return;}
   const left=g.cands.filter(id=>g.picks[id]==null); if(left.length){toast(`${left.map(nameOf).join(', ')}님이 아직 안 골랐어요`);return;}
-  const w=g.cands[rnd(g.cands.length)];
-  gameUpdate({status:'revealed',winnerId:w,winnerCard:g.picks[w],revealedAt:new Date().toISOString()},`카드 뽑기 공개 → ${nameOf(w)} 당첨 (${g.cands.length}명)`);
+  const w=g.cands[rnd(g.cands.length)], slot=g.picks[w], n=g.cands.length, kind=g.kind||'card';
+  const extra={};
+  if(kind==='wheel'){const seg=360/n;extra.spinDeg=360*7-((slot+0.5)*seg+(Math.random()-0.5)*seg*0.7);}
+  if(kind==='ladder'){extra.prizeCol=traceLadder(gameLadder(g),slot).end;}
+  gameUpdate(Object.assign({status:'revealed',winnerId:w,winnerCard:slot,revealedAt:new Date().toISOString()},extra),`${GAME_INFO[kind][1]} 공개 → ${nameOf(w)} 당첨 (${n}명)`);
 }
 function closeGame(text){
   const g=S.game; if(!g)return;
@@ -859,7 +917,7 @@ function closeGame(text){
 function applyGame(){
   if(!guard())return;
   const g=S.game; if(!g||g.status!=='revealed'||!g.winnerId)return;
-  if(applyCouponTo(g.date||today(),g.winnerId,'카드 뽑기')){ gameUpdate({status:'closed',applied:true},'카드 뽑기 종료 (쿠폰 적용)'); closeSheet(); }
+  const gn=GAME_INFO[g.kind||'card'][1];if(applyCouponTo(g.date||today(),g.winnerId,gn)){ gameUpdate({status:'closed',applied:true},`${gn} 종료 (쿠폰 적용)`); closeSheet(); }
 }
 function onGameChange(){
   const g=S.game; if(!g||!S.me||!gameLive())return;
@@ -867,6 +925,31 @@ function onGameChange(){
   const mine=g.cands.includes(S.me.memberId);
   if(g.status==='picking'&&mine&&g.picks[S.me.memberId]==null&&autoOpened!==g.gid&&!isHost()){autoOpened=g.gid;openSheet('game',{});}
   else if(g.status==='revealed'&&flipSeen!==g.gid&&(mine||isHost())){openSheet('game',{});}
+}
+let gameAnimating=false;
+function gameStage(){
+  const g=S.game; if(!g)return; const kind=g.kind||'card';
+  if(kind==='card'){flipCards();return;}
+  const n=g.cands.length, byCard={}; Object.entries(g.picks||{}).forEach(([mid,i])=>{byCard[i]=mid;});
+  const labels=[...Array(n).keys()].map(i=>byCard[i]?shortName(nameOf(byCard[i])):String(i+1));
+  if(kind==='wheel'){
+    const cv=$('#gwheel'); if(!cv)return; paintWheel(cv,labels);
+    if(g.status!=='picking'&&g.spinDeg!=null){
+      if(flipSeen===g.gid){cv.style.transform=`rotate(${g.spinDeg}deg)`;return;}
+      flipSeen=g.gid; gameAnimating=true;
+      cv.style.transition='transform 5s cubic-bezier(.1,.6,.05,1)';
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{cv.style.transform=`rotate(${g.spinDeg}deg)`;}));
+      setTimeout(()=>{gameAnimating=false;render();},5200);
+    }
+  }
+  if(kind==='ladder'){
+    const cv=$('#gladder'); if(!cv)return; const L=gameLadder(g);
+    if(g.status==='picking'){paintLadder(cv,L,labels,0);return;}
+    if(flipSeen===g.gid){paintLadder(cv,L,labels,1,g.winnerCard,g.prizeCol);return;}
+    flipSeen=g.gid; gameAnimating=true; const t0=performance.now(), dur=3400;
+    const frame=now=>{const p=Math.min(1,(now-t0)/dur);const c=$('#gladder');if(c)paintLadder(c,L,labels,p,g.winnerCard,g.prizeCol);if(p<1)requestAnimationFrame(frame);else{gameAnimating=false;render();}};
+    requestAnimationFrame(frame);
+  }
 }
 function flipCards(){
   const g=S.game; if(!g||g.status==='picking')return;
@@ -878,15 +961,16 @@ function flipCards(){
 }
 function gameBanner(){
   if(!gameLive())return '';
-  const g=S.game, n=g.cands.length, p=Object.keys(g.picks||{}).length;
-  if(g.status==='picking') return `<div class="note game-note"><b>🃏 카드 뽑기 진행 중</b> · ${p}/${n}명 골랐어요<br><button class="btn small primary" data-action="open-game">${g.cands.includes(S.me.memberId)&&g.picks[S.me.memberId]==null?'참여하기':'보러 가기'}</button></div>`;
-  return `<div class="note game-note"><b>🃏 카드 뽑기 결과</b> · ${esc(nameOf(g.winnerId))}님 당첨!<br><button class="btn small" data-action="open-game">결과 보기</button></div>`;
+  const g=S.game, n=g.cands.length, p=Object.keys(g.picks||{}).length, gi=GAME_INFO[g.kind||'card'];
+  if(g.status==='picking') return `<div class="note game-note"><b>${gi[0]} ${gi[1]} 진행 중</b> · ${p}/${n}명 골랐어요<br><button class="btn small primary" data-action="open-game">${g.cands.includes(S.me.memberId)&&g.picks[S.me.memberId]==null?'참여하기':'보러 가기'}</button></div>`;
+  if(flipSeen!==g.gid||gameAnimating) return `<div class="note game-note"><b>${gi[0]} ${gi[1]} 결과 공개 중!</b><br><button class="btn small primary" data-action="open-game">보러 가기</button></div>`;
+  return `<div class="note game-note"><b>${gi[0]} ${gi[1]} 결과</b> · ${esc(nameOf(g.winnerId))}님 당첨!<br><button class="btn small" data-action="open-game">결과 보기</button></div>`;
 }
 
 function spin(){
   if(!guard())return;
   const a=S.sheet&&S.sheet.args; if(!a||a.phase)return;
-  if(drawMethod==='card'){startCardGame();return;}
+  if(drawMethod==='card'||drawMethod==='wheel'||drawMethod==='ladder'){startGame(drawMethod);return;}
   if(!a.sel)a.sel=defaultSel(a.applyDate||today());
   const cands=drawCandidates(a.sel); if(!cands.length){toast('후보를 한 명 이상 골라주세요');return;}
   const winner=cands[rnd(cands.length)];
@@ -1172,6 +1256,7 @@ function renderSheet(force,anim){
   if(!S.sheet)return;
   if(!force&&!LIVE.includes(S.sheet.type))return;
   if(!force&&S.sheet.type==='draw'&&S.sheet.args.phase==='spinning')return;
+  if(!force&&S.sheet.type==='game'&&gameAnimating)return;
   const fn=SHEETS[S.sheet.type]; if(!fn)return;
   const r=$('#sheet-root'), old=r.querySelector('.sheet'), top=old?old.scrollTop:0;
   r.innerHTML=`<div class="scrim" data-action="close-sheet"></div><div class="sheet${anim?' enter':''}" role="dialog" aria-modal="true"><div class="grab"></div>${fn(S.sheet.args)}</div>`;
@@ -1242,11 +1327,10 @@ const SHEETS={
     const dk=drinkersOf(ad), dl=ad===today()?'오늘':fmtShort(ad);
     const ncand=drawCandidates(a.sel).length;
     let stage, btnTxt;
-    if(drawMethod==='wheel'){stage='<div class="wheel-wrap"><canvas id="wheel" width="560" height="560"></canvas><div class="wheel-pointer"></div></div>';btnTxt='🎡 룰렛 돌리기';}
-    else if(drawMethod==='ladder'){stage=`<canvas id="ladder" width="700" height="${Math.max(460,380+ncand*14)}" class="ladder"></canvas>`;btnTxt='🪜 사다리 타기';}
-    else if(drawMethod==='card'){
-      stage=gameLive()?`<div class="card-intro"><b>🃏 진행 중인 카드 뽑기가 있어요</b><br>${Object.keys(S.game.picks||{}).length}/${S.game.cands.length}명 골랐어요</div>`:`<div class="card-intro"><b>🃏 다 같이 카드 뽑기</b><br>시작하면 켜진 사람 폰에 카드가 깔려요.<br>각자 한 장씩 고르면, 시작한 사람이 <b>한 번에 공개</b>해요.</div>`;
-      btnTxt=gameLive()?'카드 뽑기 보러 가기':`🃏 카드 뽑기 시작 (${ncand}명)`;
+    if(GAME_INFO[drawMethod]){
+      const [ic,nm,unit]=GAME_INFO[drawMethod];
+      if(gameLive()){const gi=GAME_INFO[S.game.kind||'card'];stage=`<div class="card-intro"><b>${gi[0]} 진행 중인 ${gi[1]}이 있어요</b><br>${Object.keys(S.game.picks||{}).length}/${S.game.cands.length}명 골랐어요</div>`;btnTxt='진행 중인 게임 보러 가기';}
+      else{stage=`<div class="card-intro"><b>${ic} 다 같이 ${nm}</b><br>시작하면 켜진 사람 폰에 ${nm} 화면이 떠요.<br>각자 <b>내 ${unit}</b>를 고르면, 시작한 사람이 <b>한 번에 공개</b>해요.</div>`;btnTxt=`${ic} ${nm} 시작 (${ncand}명)`;}
     }
     else {stage='<div class="slot" id="slot" aria-live="polite">?</div>';btnTxt=`${I.dice} 추첨 시작`;}
     return `<h2>쿠폰 추첨</h2><div class="sub">켜진 사람 모두 같은 확률이에요. 당첨되면 ${dl} 커피에 쿠폰을 적용할 수 있어요</div>
@@ -1259,16 +1343,21 @@ const SHEETS={
   },
   game(a){
     const g=S.game;
-    if(!g||g.day!==today())return '<h2>진행 중인 카드 뽑기가 없어요</h2>'+closeRow;
+    if(!g||g.day!==today())return '<h2>진행 중인 게임이 없어요</h2>'+closeRow;
+    const kind=g.kind||'card', [gic,gnm,gunit]=GAME_INFO[kind];
     const n=g.cands.length, picks=g.picks||{}, byCard={}; Object.entries(picks).forEach(([mid,i])=>{byCard[i]=mid;});
     const p=Object.keys(picks).length, host=isHost(), canProxy=host||isAdmin(), me=S.me.memberId;
-    let h=`<h2>🃏 카드 뽑기</h2><div class="sub">${esc(nameOf(g.starterId))}님이 시작 · ${g.status==='picking'?`${p}/${n}명 골랐어요`:g.status==='revealed'?'결과 공개!':'끝났어요'}</div>`;
+    let h=`<h2>${gic} ${gnm}</h2><div class="sub">${esc(nameOf(g.starterId))}님이 시작 · ${g.status==='picking'?`${p}/${n}명 골랐어요`:g.status==='revealed'?'결과 공개!':'끝났어요'}</div>`;
     if(g.status==='picking'){
-      if(g.cands.includes(me)&&picks[me]==null) h+='<p class="hint" style="color:var(--ink);font-size:14px"><b>카드 한 장을 골라주세요.</b> 쿠폰은 공개할 때까지 아무도 몰라요.</p>';
-      else if(picks[me]!=null) h+=`<p class="hint">${picks[me]+1}번 카드를 골랐어요. 공개를 기다려요!</p>`;
+      if(g.cands.includes(me)&&picks[me]==null) h+=`<p class="hint" style="color:var(--ink);font-size:14px"><b>내 ${gunit}를 골라주세요.</b> 쿠폰은 공개할 때까지 아무도 몰라요.</p>`;
+      else if(picks[me]!=null) h+=`<p class="hint">${picks[me]+1}번 ${gunit}를 골랐어요. 공개를 기다려요!</p>`;
       const left=g.cands.filter(id=>picks[id]==null);
-      if(canProxy&&left.length) h+=`<div class="sec-h"><span>대신 골라주기</span><span>이름 → 카드 순서로</span></div><div class="chips" style="margin-bottom:6px">${left.map(id=>`<button class="chip" aria-pressed="${a.proxy===id}" data-action="game-proxy" data-id="${esc(id)}">${esc(nameOf(id))}</button>`).join('')}</div>`;
+      if(canProxy&&left.length) h+=`<div class="sec-h"><span>대신 골라주기</span><span>이름 → ${gunit} 순서로</span></div><div class="chips" style="margin-bottom:6px">${left.map(id=>`<button class="chip" aria-pressed="${a.proxy===id}" data-action="game-proxy" data-id="${esc(id)}">${esc(nameOf(id))}</button>`).join('')}${host?'<button class="chip" data-action="game-auto">🎲 남은 자리 자동 배정</button>':''}</div>`;
     }
+    if(kind!=='card'){
+      if(g.status==='picking') h+=`<div class="slots">${Array.from({length:n},(_,i)=>{const who=byCard[i];return `<button class="slotbtn${who?' taken':''}${who===me?' mine':''}" data-action="pick-card" data-i="${i}"><b>${i+1}</b><span>${who?esc(nameOf(who)):'비어 있음'}</span></button>`;}).join('')}</div>`;
+      h+=kind==='wheel'?'<div class="wheel-wrap"><canvas id="gwheel" width="560" height="560"></canvas><div class="wheel-pointer"></div></div>':`<canvas id="gladder" class="ladder" width="700" height="${Math.max(460,380+n*14)}"></canvas>`;
+    } else
     h+=`<div class="gcards" style="--cols:${n<=4?2:n<=6?3:4}">${Array.from({length:n},(_,i)=>{
       const who=byCard[i], win=g.status!=='picking'&&i===g.winnerCard;
       return `<button class="gcard${who?' taken':''}${who===me?' mine':''}${win?' win':''}" data-action="pick-card" data-i="${i}" ${g.status!=='picking'?'disabled':''}>
@@ -1279,11 +1368,13 @@ const SHEETS={
       else h+=`<p class="hint center">${esc(nameOf(g.starterId))}님이 다 모이면 한 번에 공개해요.</p>${isAdmin()?'<button class="btn block small danger" data-action="game-cancel">게임 취소</button>':''}${closeRow}`;
     }else if(g.status==='revealed'){
       const w=nameOf(g.winnerId), date=g.date||today(), dl=date===today()?'오늘':fmtShort(date), o=S.days[date]&&S.days[date].orders[g.winnerId];
-      h+=`<p class="center" style="font-size:18px;font-weight:700">🎉 ${esc(w)}님 당첨!</p>`;
+      const hide=kind!=='card'&&flipSeen!==g.gid||gameAnimating;
+      h+=`<div id="game-result" ${hide?'hidden':''}><p class="center" style="font-size:18px;font-weight:700">🎉 ${esc(w)}님 당첨!</p>`;
       if(host||isAdmin()){
         if(o) h+=`<button class="btn primary block" data-action="game-apply">${I.ticket} ${dl} 커피에 쿠폰 적용</button><div style="height:8px"></div><button class="btn block" data-action="game-close">적용 안 하고 끝내기</button>`;
         else h+=`<p class="hint center">${dl} 기록에 ${esc(w)}님이 없어서 적용할 수 없어요.</p><button class="btn block" data-action="game-close">끝내기</button>`;
       } else h+=`<p class="hint center">${esc(nameOf(g.starterId))}님이 쿠폰을 적용하면 끝나요.</p>${closeRow}`;
+      h+='</div>';
     }else h+=closeRow;
     return h;
   },
@@ -1399,6 +1490,7 @@ const A={
   'pick-card':d=>pickCard(Number(d.i)),
   'game-proxy':d=>{const a=S.sheet&&S.sheet.args;if(!a)return;a.proxy=a.proxy===d.id?null:d.id;renderSheet(true,false);},
   'game-reveal':()=>revealGame(),
+  'game-auto':()=>autoAssign(),
   'game-cancel':()=>{closeGame('카드 뽑기 취소');closeSheet();toast('카드 뽑기를 취소했어요');},
   'game-close':()=>{closeGame('카드 뽑기 종료 (적용 안 함)');closeSheet();},
   'game-apply':()=>applyGame(),
