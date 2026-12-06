@@ -74,6 +74,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 카드 뽑기 게임: 공개(revealed)는 게임을 시작한 기기만
+    match /games/{id} {
+      allow read: if true;
+      allow create: if registered() && stamped();
+      allow update: if registered() && stamped()
+        && (request.resource.data.status != 'revealed'
+            || resource.data.status == 'revealed'
+            || resource.data.startedBy == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
     // 편집 기록: 등록한 기기는 자기 이름으로만 남길 수 있고, 읽기는 관리자만
     match /logs/{id} {
       allow read: if isAdmin();
