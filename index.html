@@ -422,18 +422,20 @@ const memberById=id=>members().find(m=>m.id===id);
 const nameOf=id=>{const m=memberById(id);return m&&m.name?m.name:'(삭제된 멤버)';};
 const isPayer=id=>!!S.cfg&&S.cfg.payerId===id;
 const amountOf=o=>(o&&o.on&&!o.couponId)?(Number(o.price)||0):0;
-const owes=(id,o)=>!isPayer(id)&&amountOf(o)>0&&!o.paid;
+// 결제자는 날짜마다 따로 (그날 '커피 샀어요'를 누른 사람). 예전 기록은 기본 결제자.
+const payerOf=day=>(day&&day.payerId)||(S.cfg&&S.cfg.payerId)||null;
+const owes=(id,o,day)=>id!==payerOf(day)&&amountOf(o)>0&&!o.paid;
 const dayList=()=>Object.values(S.days).filter(d=>d&&d.date).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
 function defaultMenu(){const ms=(S.cfg&&S.cfg.menus)||[];return ms.find(m=>m.id===S.cfg.defaultMenuId)||ms[0]||null;}
 function newOrder(menu){return {on:true,menuId:menu?menu.id:null,name:menu?menu.name:'커피',price:(menu&&menu.price!=null)?Number(menu.price):0,couponId:null,paid:false,paidAt:null};}
-function debts(){
+function debts(creditor){
   const map={};
-  for(const d of dayList()) for(const [mid,o] of Object.entries(d.orders||{})) if(owes(mid,o)) (map[mid]||(map[mid]=[])).push({date:d.date,o});
+  for(const d of dayList()){const to=payerOf(d); for(const [mid,o] of Object.entries(d.orders||{})) if(owes(mid,o,d)&&(!creditor||to===creditor)) (map[mid]||(map[mid]=[])).push({date:d.date,o,to});}
   return map;
 }
-function recentPaid(mid,n){
+function recentPaid(mid,n,creditor){
   const out=[];
-  for(const d of dayList().reverse()){const o=(d.orders||{})[mid];if(o&&o.paid&&amountOf(o)>0&&!isPayer(mid))out.push({date:d.date,o});if(out.length>=n)break;}
+  for(const d of dayList().reverse()){const o=(d.orders||{})[mid];if(o&&o.paid&&amountOf(o)>0&&payerOf(d)!==mid&&(!creditor||payerOf(d)===creditor))out.push({date:d.date,o,to:payerOf(d)});if(out.length>=n)break;}
   return out;
 }
 function couponsSorted(){return Object.entries(S.coupons).filter(([,c])=>c&&c.usedDate).map(([id,c])=>Object.assign({id},c)).sort((a,b)=>(b.created||'').localeCompare(a.created||'')||b.id.localeCompare(a.id));}
@@ -512,8 +514,8 @@ function createDay(date){
   if(S.days[date]){render();return;}
   const menu=defaultMenu(), orders={};
   activeMembers().forEach(m=>{orders[m.id]=newOrder(menu);});
-  const doc=stamp({date,orders,created:new Date().toISOString()});
-  commit([{type:'set',path:'days/'+date,data:doc}],`${fmtShort(date)} 커피 기록 만들기 (${Object.keys(orders).length}명)`);
+  const doc=stamp({date,orders,payerId:S.me.memberId,created:new Date().toISOString()});
+  commit([{type:'set',path:'days/'+date,data:doc}],`${fmtShort(date)} 커피 기록 만들기 (${Object.keys(orders).length}명, 결제 ${myName()})`);
   toast('모두 체크했어요. 안 마신 사람만 풀어주세요');
 }
 function setOn(date,mid,on){
@@ -535,7 +537,7 @@ function setAll(date,on){
 }
 function setPaid(date,mid,paid){
   if(!guard())return;
-  if(!canSeePay(mid)){toast('입금 처리는 본인 것만 할 수 있어요');return;}
+  if(!canSeePay(mid,date)){toast('입금 처리는 본인이나 그날 결제한 사람만 할 수 있어요');return;}
   const o=S.days[date]&&S.days[date].orders[mid]; if(!o||!!o.paid===paid) return;
   commit([dayOp(date,d=>{const x=d.orders[mid];x.paid=paid;x.paidAt=paid?today():null;})],`${fmtShort(date)} ${nameOf(mid)} ${paid?'입금완료':'미입금으로 되돌림'}`);
 }
@@ -571,12 +573,13 @@ function deleteDay(date){
   Object.values(day.orders).forEach(o=>{if(o.couponId&&S.coupons[o.couponId])ops.push(couponOp(o.couponId,c=>{c.usedDate=null;}));});
   commit(ops,`${fmtShort(date)} 기록 삭제`); toast('이 날 기록을 지웠어요');
 }
-function payAll(mid){
-  if(!guardAdmin())return;
-  const list=debts()[mid]||[]; if(!list.length)return;
+function payAll(mid,to){
+  if(!guard())return;
+  if(!(isAdmin()||(to&&S.me.memberId===to))){toast('받는 사람만 처리할 수 있어요');return;}
+  const list=(debts(to||null)[mid])||[]; if(!list.length)return;
   const sum=list.reduce((s,x)=>s+amountOf(x.o),0);
   const ops=[...new Set(list.map(x=>x.date))].map(dt=>dayOp(dt,d=>{const o=d.orders[mid];o.paid=true;o.paidAt=today();}));
-  commit(ops,`${nameOf(mid)} ${won(sum)} 전부 받음 (${list.length}건)`);
+  commit(ops,`${nameOf(mid)} ${won(sum)} 전부 받음 (${list.length}건${to?' · '+nameOf(to)+'에게':''})`);
   toast(`${nameOf(mid)}님 ${won(sum)} 받음 처리했어요`);
 }
 function addCoupon(){
@@ -1127,7 +1130,12 @@ function viewMe(){
   const sum=list.reduce((s,x)=>s+amountOf(x.o),0), paid=recentPaid(mid,5);
   let h=`<section class="hero"><div class="k">${esc(nameOf(mid))}님이 낼 돈</div><div class="big">${won(sum)}</div><div class="hs">${list.length?`${list.length}잔이 밀려 있어요`:'다 냈어요! 깔끔해요 ✓'}</div></section>`;
   if(list.length)h+=`<div class="sec-h"><span>날짜별 미입금</span><span>${list.length}건</span></div><section class="card">${list.map(x=>`
-    <button class="hrow" data-action="go-day" data-date="${x.date}"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${esc(x.o.name)}</span><span class="ht" style="color:var(--red)">${won(amountOf(x.o))}</span></button>`).join('')}</section>`;
+    <button class="hrow" data-action="go-day" data-date="${x.date}"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${esc(nameOf(x.to))}님에게</span><span class="ht" style="color:var(--red)">${won(amountOf(x.o))}</span></button>`).join('')}</section>`;
+  const recv=debts(mid), rk=Object.keys(recv);
+  if(rk.length){
+    const rsum=Object.values(recv).flat().reduce((s,x)=>s+amountOf(x.o),0);
+    h+=`<div class="sec-h"><span>내가 받을 돈</span><span>${won(rsum)}</span></div><section class="card">${rk.map(d=>{const l=recv[d],sm=l.reduce((s,x)=>s+amountOf(x.o),0);return `<button class="debt" data-action="settle-sheet" data-id="${esc(d)}" data-to="${esc(mid)}"><div class="debt-top"><span class="nm">${esc(nameOf(d))}</span><span class="amt red">${won(sm)}</span></div><div class="debt-sub">${l.length}잔</div></button>`;}).join('')}</section>`;
+  }
   if(paid.length)h+=`<div class="sec-h">최근 낸 것</div><section class="card">${paid.map(x=>`
     <div class="hrow"><span class="hd">${fmtDay(x.date)}</span><span class="hc">${x.o.paidAt?fmtShort(x.o.paidAt)+' 입금':'입금'}</span><span class="ht">${won(amountOf(x.o))}</span><span class="pill green sm">완료</span></div>`).join('')}</section>`;
   h+=luckHTML(mid);
@@ -1174,7 +1182,7 @@ function viewToday(){
   const ids=orderIds(day);
   const cups=ids.filter(id=>day.orders[id].on).length;
   const total=ids.reduce((s,id)=>s+amountOf(day.orders[id]),0);
-  const due=ids.reduce((s,id)=>s+(owes(id,day.orders[id])?amountOf(day.orders[id]):0),0);
+  const due=ids.reduce((s,id)=>s+(owes(id,day.orders[id],day)?amountOf(day.orders[id]):0),0);
   h+=`<section class="summary">
     <div><div class="k">마신 잔</div><div class="v">${cups}잔</div></div>
     <div><div class="k">총 결제</div><div class="v">${won(total)}</div></div>
@@ -1192,16 +1200,16 @@ function myDayCell(day){
   if(!o||!o.on) return '<div><div class="k">내 금액</div><div class="v" style="color:var(--muted)">안 마심</div></div>';
   if(o.couponId) return '<div><div class="k">내 금액</div><div class="v gold">쿠폰</div></div>';
   const a=amountOf(o);
-  if(isPayer(mid)) return `<div><div class="k">내 금액</div><div class="v">${won(a)}</div></div>`;
+  if(payerOf(day)===mid){const due=Object.entries(day.orders).reduce((s,[id,x])=>s+(owes(id,x,day)?amountOf(x):0),0);return `<div><div class="k">내가 받을 돈</div><div class="v ${due?'red':'green'}">${due?won(due):'없음'}</div></div>`;}
   return `<div><div class="k">내 금액 · ${o.paid?'입금완료':'미입금'}</div><div class="v ${o.paid?'green':'red'}">${won(a)}</div></div>`;
 }
 function rowHTML(date,id,o){
-  const amt=amountOf(o); let right='';
+  const amt=amountOf(o), day=S.days[date]; let right='';
   if(o.on){
     right=`<button class="tk${o.couponId?' on':''}" data-action="coupon-quick" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 쿠폰 ${o.couponId?'취소':'등록'}">${I.ticket}${o.couponId?'쿠폰':''}</button>`;
     if(o.couponId) {}
-    else if(isPayer(id)) right+='<span class="pill blue">결제자</span>';
-    else if(amt>0&&canSeePay(id)) right+=`<button class="pill ${o.paid?'green':'red'}" data-action="toggle-paid" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 입금 상태 바꾸기">${o.paid?'입금완료':'미입금'}</button>`;
+    else if(id===payerOf(day)) right+='<span class="pill blue">결제자</span>';
+    else if(amt>0&&canSeePay(id,date)) right+=`<button class="pill ${o.paid?'green':'red'}" data-action="toggle-paid" data-id="${esc(id)}" data-date="${date}" aria-label="${esc(nameOf(id))} 입금 상태 바꾸기">${o.paid?'입금완료':'미입금'}</button>`;
   }
   const sub=o.on?`${o.couponId?'0원':won(o.price)} · ${esc(o.name)}`:'안 마심';
   return `<div class="row ${o.on?'on':'off'}">
@@ -1214,18 +1222,23 @@ function rowHTML(date,id,o){
 }
 
 function viewSettle(){
-  const dm=debts();
-  const rows=Object.entries(dm).map(([mid,l])=>({mid,count:l.length,sum:l.reduce((s,x)=>s+amountOf(x.o),0),oldest:l[0].date})).sort((a,b)=>b.sum-a.sum);
-  const total=rows.reduce((s,r)=>s+r.sum,0), cups=rows.reduce((s,r)=>s+r.count,0), max=Math.max(1,...rows.map(r=>r.sum));
-  let h=`<section class="hero"><div class="k">받을 돈</div><div class="big">${won(total)}</div><div class="hs">${rows.length?`${rows.length}명 · ${cups}잔이 밀려 있어요`:'모두 정산 끝! 깔끔해요'}</div></section>`;
-  if(rows.length)h+=`<div class="sec-h"><span>사람별 미입금</span><span>눌러서 입금 처리</span></div><section class="card">${rows.map(r=>`
-    <button class="debt" data-action="settle-sheet" data-id="${esc(r.mid)}">
+  const all=debts(), byTo={};
+  Object.entries(all).forEach(([mid,l])=>l.forEach(x=>{((byTo[x.to]||(byTo[x.to]={}))[mid]||(byTo[x.to][mid]=[])).push(x);}));
+  const total=Object.values(all).flat().reduce((s,x)=>s+amountOf(x.o),0), cnt=Object.values(all).flat().length;
+  let h=`<section class="hero"><div class="k">밀린 돈 전체</div><div class="big">${won(total)}</div><div class="hs">${cnt?`${Object.keys(all).length}명 · ${cnt}잔이 밀려 있어요`:'모두 정산 끝! 깔끔해요'}</div></section>`;
+  const tos=[...members().map(m=>m.id).filter(id=>byTo[id]),...Object.keys(byTo).filter(k=>!memberById(k))];
+  tos.forEach(to=>{
+    const rows=Object.entries(byTo[to]).map(([mid,l])=>({mid,count:l.length,sum:l.reduce((s,x)=>s+amountOf(x.o),0),oldest:l[0].date})).sort((a,b)=>b.sum-a.sum);
+    const sub=rows.reduce((s,r)=>s+r.sum,0), max=Math.max(1,...rows.map(r=>r.sum));
+    h+=`<div class="sec-h"><span>${esc(nameOf(to))}님이 받을 돈</span><span>${won(sub)}</span></div><section class="card">${rows.map(r=>`
+    <button class="debt" data-action="settle-sheet" data-id="${esc(r.mid)}" data-to="${esc(to)}">
       <div class="debt-top"><span class="nm">${esc(nameOf(r.mid))}</span><span class="amt red">${won(r.sum)}</span></div>
       <div class="debt-sub">${r.count}잔 · ${fmtShort(r.oldest)}부터 밀림</div>
       <div class="bar"><i style="width:${Math.max(4,Math.round(r.sum/max*100))}%"></i></div>
     </button>`).join('')}</section>`;
-  const clean=activeMembers().filter(m=>!isPayer(m.id)&&!dm[m.id]);
-  if(clean.length)h+=`<div class="sec-h">정산 완료</div><div class="chips">${clean.map(m=>`<span class="chip ok">${small(I.check)} ${esc(m.name)}</span>`).join('')}</div>`;
+  });
+  const clean=activeMembers().filter(m=>!all[m.id]);
+  if(clean.length)h+=`<div class="sec-h">낼 돈 없음</div><div class="chips">${clean.map(m=>`<span class="chip ok">${small(I.check)} ${esc(m.name)}</span>`).join('')}</div>`;
   const ym=today().slice(0,7), md=dayList().filter(d=>d.date.startsWith(ym));
   let mc=0,mt=0; md.forEach(d=>Object.values(d.orders||{}).forEach(o=>{if(o.on){mc++;mt+=amountOf(o);}}));
   h+=`<div class="sec-h">이번 달</div><section class="stats">
@@ -1262,7 +1275,7 @@ function viewHistory(){
     h+=`<div class="sec-h month"><span>${y}년 ${Number(m)}월</span><span>${cups}잔 · ${won(tot)}</span></div><section class="card">`;
     h+=list.map(d=>{
       const os=Object.entries(d.orders||{}), c=os.filter(([,o])=>o.on).length, t=os.reduce((s,[,o])=>s+amountOf(o),0);
-      const un=os.filter(([id,o])=>owes(id,o)).length, cp=os.filter(([,o])=>o.on&&o.couponId).length;
+      const un=os.filter(([id,o])=>owes(id,o,d)).length, cp=os.filter(([,o])=>o.on&&o.couponId).length;
       return `<button class="hrow" data-action="go-day" data-date="${d.date}"><span class="hd">${fmtDay(d.date)}</span><span class="hc">${c}잔${cp?` · 쿠폰 ${cp}`:''}</span><span class="ht">${won(t)}</span>${histPill(d,un)}</button>`;
     }).join('')+'</section>';
   }
@@ -1272,9 +1285,10 @@ function viewHistory(){
 function histPill(d,un){
   if(isAdmin()) return un?`<span class="pill red sm">미입금 ${un}</span>`:'<span class="pill green sm">완료</span>';
   const o=(d.orders||{})[S.me.memberId];
+  if(payerOf(d)===S.me.memberId) return un?`<span class="pill blue sm">내가 결제 · 미입금 ${un}</span>`:'<span class="pill blue sm">내가 결제</span>';
   if(!o||!o.on) return '<span class="pill gray sm">안 마심</span>';
   if(o.couponId) return '<span class="pill gold sm">쿠폰</span>';
-  if(owes(S.me.memberId,o)) return '<span class="pill red sm">내 미입금</span>';
+  if(owes(S.me.memberId,o,d)) return '<span class="pill red sm">내 미입금</span>';
   return '<span class="pill green sm">완료</span>';
 }
 const logTime=d=>API.toDate(d.at)||new Date(d.clientAt||Date.now());
@@ -1334,7 +1348,7 @@ const SHEETS={
   order({date,mid}){
     const o=S.days[date]&&S.days[date].orders[mid];
     if(!o)return '<h2>기록이 없어요</h2>'+closeRow;
-    const menus=(S.cfg&&S.cfg.menus)||[], avail=unusedCoupons(mid), payer=isPayer(mid), amt=amountOf(o);
+    const menus=(S.cfg&&S.cfg.menus)||[], avail=unusedCoupons(mid), dayP=payerOf(S.days[date]), payer=mid===dayP, amt=amountOf(o);
     let h=`<h2>${esc(nameOf(mid))}</h2><div class="sub">${fmtDay(date)} · ${o.on?(o.couponId?'쿠폰 사용 · 0원':won(amt)):'안 마심'}</div>
       <div class="seg"><button aria-pressed="${o.on}" data-action="set-on" data-date="${date}" data-mid="${esc(mid)}" data-on="1">마셨어요</button><button aria-pressed="${!o.on}" data-action="set-on" data-date="${date}" data-mid="${esc(mid)}" data-on="0">안 마셨어요</button></div>`;
     const fixed=menus.filter(m=>m.price!=null), isCustom=!fixed.some(m=>m.id===o.menuId);
@@ -1345,15 +1359,16 @@ const SHEETS={
     if(o.couponId)h+=`<button class="btn gold block" data-action="coupon-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 쿠폰 사용 중 · 눌러서 취소</button>`;
     else if(avail.length)h+=`<button class="btn block" data-action="coupon-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 당첨 쿠폰 쓰기 (${avail.length}장 남음)</button>`;
     else h+=`<button class="btn block" data-action="coupon-new-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 쿠폰 등록하고 바로 쓰기</button><p class="hint">당첨된 쿠폰이 없어요. 추첨 없이 쓴 쿠폰이면 이걸 눌러 기록하세요.</p>`;
-    if(payer)h+='<p class="hint">결제자는 정산에서 빠져요.</p>';
-    else if(o.on&&amt>0&&canSeePay(mid))h+=`<div class="sec-h">입금</div><div class="seg paid"><button class="g" aria-pressed="${!!o.paid}" data-action="set-paid" data-date="${date}" data-mid="${esc(mid)}" data-paid="1">입금 받았어요</button><button class="r" aria-pressed="${!o.paid}" data-action="set-paid" data-date="${date}" data-mid="${esc(mid)}" data-paid="0">아직이에요</button></div>${o.paid&&o.paidAt?`<p class="hint">${fmtDay(o.paidAt)}에 받음</p>`:''}`;
+    if(payer)h+='<p class="hint">이 날 결제한 사람이에요.</p>';
+    else if(isAdmin()||S.me.memberId===dayP)h+=`<button class="btn block small" data-action="set-payer" data-date="${date}" data-mid="${esc(mid)}">💳 이 사람이 결제했어요</button>`;
+    else if(o.on&&amt>0&&canSeePay(mid,date))h+=`<div class="sec-h">입금</div><div class="seg paid"><button class="g" aria-pressed="${!!o.paid}" data-action="set-paid" data-date="${date}" data-mid="${esc(mid)}" data-paid="1">입금 받았어요</button><button class="r" aria-pressed="${!o.paid}" data-action="set-paid" data-date="${date}" data-mid="${esc(mid)}" data-paid="0">아직이에요</button></div>${o.paid&&o.paidAt?`<p class="hint">${fmtDay(o.paidAt)}에 받음</p>`:''}`;
     return h+'<div class="btn-row"><span></span><button class="btn primary" data-action="close-sheet">완료</button></div>';
   },
-  settle({mid}){
-    const list=debts()[mid]||[], sum=list.reduce((s,x)=>s+amountOf(x.o),0), paid=recentPaid(mid,5);
-    let h=`<h2>${esc(nameOf(mid))}</h2><div class="sub">${list.length?`${list.length}잔 · ${won(sum)} 밀림`:'밀린 돈 없음'}</div>`;
+  settle({mid,to}){
+    const list=debts(to)[mid]||[], sum=list.reduce((s,x)=>s+amountOf(x.o),0), paid=recentPaid(mid,5,to);
+    let h=`<h2>${esc(nameOf(mid))}${to?` → ${esc(nameOf(to))}`:''}</h2><div class="sub">${list.length?`${list.length}잔 · ${won(sum)} 밀림`:'밀린 돈 없음'}</div>`;
     if(list.length){
-      h+=`<button class="btn primary block" data-action="pay-all" data-mid="${esc(mid)}">${won(sum)} 전부 받았어요</button>
+      h+=`<button class="btn primary block" data-action="pay-all" data-mid="${esc(mid)}" data-to="${esc(to||'')}">${won(sum)} 전부 받았어요</button>
         <div class="sec-h"><span>밀린 날</span><span>하나씩 눌러도 돼요</span></div><div class="plist">${list.map(x=>`
         <button class="pitem" aria-pressed="false" data-action="pay-one" data-date="${x.date}" data-mid="${esc(mid)}"><span class="box">${I.check}</span><span class="pd">${fmtDay(x.date)}</span><span class="pm">${esc(x.o.name)}</span><span class="pa">${won(amountOf(x.o))}</span></button>`).join('')}</div>`;
     }
@@ -1453,10 +1468,10 @@ const SHEETS={
   },
   settings({draft}){
     return `<h2>설정</h2><div class="sub">바꾼 뒤 맨 아래 저장을 눌러주세요</div>
-      <div class="sec-h">멤버</div><p class="hint">'참여'를 끄면 새 날짜에 안 나와요. 결제자는 정산에서 빠져요.</p>
+      <div class="sec-h">멤버</div>
       ${draft.members.map((m,i)=>`<div class="set-row"><input type="text" id="mn-${i}" value="${esc(m.name)}" placeholder="이름" aria-label="멤버 ${i+1} 이름">
         <label class="chk"><input type="checkbox" id="ma-${i}" ${m.active!==false?'checked':''}> 참여</label>
-        <label class="chk"><input type="radio" name="payer" value="${esc(m.id)}" ${draft.payerId===m.id?'checked':''}> 결제자</label></div>`).join('')}
+        <label class="chk"><input type="radio" name="payer" value="${esc(m.id)}" ${draft.payerId===m.id?'checked':''}> 기본 결제자</label></div>`).join('')}
       <button class="btn block small" data-action="mem-add">${I.plus} 멤버 추가</button>
       <div class="sec-h">메뉴</div><p class="hint">가격을 비우면 마실 때마다 금액을 직접 적어요. 왼쪽 동그라미는 새 날짜의 기본 메뉴예요.</p>
       ${draft.menus.map((m,i)=>`<div class="set-row menu"><input type="radio" name="defmenu" value="${esc(m.id)}" ${draft.defaultMenuId===m.id?'checked':''} aria-label="기본 메뉴">
@@ -1551,9 +1566,10 @@ const A={
   'all-off':()=>setAll(S.date,false),
   'delete-day':()=>openSheet('confirm',{title:`${fmtDay(S.date)} 기록을 지울까요?`,body:'이 날 체크·입금·쿠폰 기록이 모두 사라져요.',ok:'지우기',action:'delete-day-yes',date:S.date}),
   'delete-day-yes':d=>{closeSheet();deleteDay(d.date);},
-  'settle-sheet':d=>openSheet('settle',{mid:d.id}),
+  'settle-sheet':d=>openSheet('settle',{mid:d.id,to:d.to||null}),
   'pay-one':d=>togglePaid(d.date,d.mid),
-  'pay-all':d=>payAll(d.mid),
+  'pay-all':d=>payAll(d.mid,d.to||null),
+  'set-payer':d=>{if(!guard())return;if(!(isAdmin()||payerOf(S.days[d.date])===S.me.memberId)){toast('결제한 사람이나 관리자만 바꿀 수 있어요');return;}commit([dayOp(d.date,x=>{x.payerId=d.mid;})],`${fmtShort(d.date)} 결제자 → ${nameOf(d.mid)}`);toast(`${nameOf(d.mid)}님이 결제한 걸로 바꿨어요`);},
   'coupon-add':()=>addCoupon(),
   draw:()=>{if(!guard())return;const ad=curTab()==='today'?S.date:today();openSheet('draw',{applyDate:ad,sel:defaultSel(ad)});},
   'apply-drawn':()=>applyDrawn(),
@@ -1631,7 +1647,7 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-change]'
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)closeSheet();});
 function readHash(){const h=location.hash.slice(1);if(h==='game'){S.wantGame=true;history.replaceState(null,'',location.pathname);S.tab=null;return;}S.tab=['me',...BASE_TABS,'admin'].includes(h)?h:null;}
 function curTab(){const t=S.tab||(isAdmin()?'today':'me');if(t==='admin'&&!isAdmin())return 'today';if(t==='me'&&isAdmin())return 'today';if(t==='settle'&&!isAdmin())return 'me';return t;}
-const canSeePay=mid=>isAdmin()||(S.me&&S.me.memberId===mid);
+const canSeePay=(mid,date)=>isAdmin()||(S.me&&(S.me.memberId===mid||(date&&payerOf(S.days[date])===S.me.memberId)));
 window.addEventListener('hashchange',()=>{readHash();window.scrollTo(0,0);render();});
 
 let tt; function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300);}
