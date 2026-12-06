@@ -428,7 +428,7 @@ const I={
 const small=svg=>svg.replace('<svg','<svg width="14" height="14"');
 
 /* ============ 상태 ============ */
-const BUILD='1206162721';
+const BUILD='1206163735';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'}); if(!r.ok)return;
@@ -437,6 +437,7 @@ async function checkUpdate(){
   }catch(e){}
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate();});
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(checkUpdate,5*60*1000); setTimeout(checkUpdate,2000);
 const BASE_TABS=['today','coupons','history'];
 const S={
@@ -1457,6 +1458,10 @@ function renderSheet(force,anim){
 }
 const closeRow='<div class="btn-row"><span></span><button class="btn" data-action="close-sheet">닫기</button></div>';
 const SHEETS={
+  goday({date}){
+    return `<div class="confirm-name">${fmtDay(date)}</div><p class="center hint" style="font-size:14px">이 날 장부로 이동할까요?</p>
+      <div class="btn-row"><button class="btn" data-action="close-sheet">아니요</button><button class="btn primary" data-action="go-day-yes" data-date="${date}">네</button></div>`;
+  },
   pick({id}){
     const m=memberById(id); if(!m) return '<h2>멤버가 없어요</h2>'+closeRow;
     return `<div class="confirm-name">${esc(m.name)}님이 맞나요?</div><p class="center hint" style="font-size:14px">한 번 정하면 바꿀 수 없어요.</p>
@@ -1724,7 +1729,8 @@ const A={
   'coupon-del':d=>{if(S.sheet&&S.sheet.args.confirmDel)couponDelete(d.id);else{S.sheet.args.confirmDel=true;renderSheet(true,false);}},
   'cal-prev':()=>{const [y,m]=(S.calYM||today().slice(0,7)).split('-').map(Number);const d=new Date(y,m-2,1);S.calYM=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;render();},
   'cal-next':()=>{const [y,m]=(S.calYM||today().slice(0,7)).split('-').map(Number);const d=new Date(y,m,1);S.calYM=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;render();},
-  'go-day':d=>{S.date=d.date;if(curTab()==='today')render();else location.hash='today';},
+  'go-day':d=>openSheet('goday',{date:d.date}),
+  'go-day-yes':d=>{closeSheet();S.date=d.date;if(curTab()==='today')render();else location.hash='today';},
   'add-date':()=>{const v=$('#add-date').value;if(!DATE_RE.test(v)){toast('날짜를 골라주세요');return;}S.date=v;if(curTab()==='today')render();else location.hash='today';},
   settings:()=>openSettings(),
   'close-sheet':()=>closeSheet(),

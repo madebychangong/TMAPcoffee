@@ -1,4 +1,4 @@
-// 커피 장부 알림용 서비스 워커 (캐시는 하지 않음)
+// 커피 장부 서비스 워커: 알림 + 화면은 항상 최신으로 (캐시 안 씀)
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
@@ -27,4 +27,9 @@ self.addEventListener('notificationclick', e => {
     }
     return self.clients.openWindow(url);
   }));
+});
+
+self.addEventListener('fetch', e => {
+  if (e.request.mode !== 'navigate') return;
+  e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(() => fetch(e.request)));
 });
