@@ -660,8 +660,20 @@ async function enablePush(){
   if(!pushSupported()){toast(IS_IOS&&!isStandalone()?'홈 화면에 추가한 앱에서 켤 수 있어요':'이 브라우저는 알림을 지원하지 않아요');return;}
   let perm; try{perm=await Notification.requestPermission();}catch(e){perm='denied';}
   if(perm!=='granted'){toast('알림이 허용되지 않았어요. 폰 설정에서 허용해 주세요');return;}
-  try{ await saveToken(); pushOn=true; try{localStorage.setItem('pushOn','1');}catch(e){} render(); toast('알림을 켰어요 🔔'); }
-  catch(e){ console.error(e); toast('알림을 켜지 못했어요. 홈 화면 앱에서 다시 해주세요'); }
+  let step='서비스 워커';
+  try{
+    const reg=await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+    step='알림 토큰';
+    const token=await API.pushToken(reg,VAPID_KEY);
+    step='토큰 저장';
+    await API.commit([{type:'set',path:'pushTokens/'+S.uid,data:{memberId:S.me.memberId,token,platform:PLATFORM,updatedAt:new Date().toISOString()}}]);
+    pushOn=true; try{localStorage.setItem('pushOn','1');}catch(e){} render(); toast('알림을 켰어요 🔔');
+  }catch(e){
+    console.error(e);
+    const code=String((e&&(e.code||e.message))||e);
+    const hint=step==='토큰 저장'&&/permission/i.test(code)?'Firestore 보안 규칙이 최신이 아니에요. GitHub의 firestore.rules를 다시 붙여넣고 게시해 주세요.':step==='알림 토큰'?'알림 서버(Firebase 메시징)에 등록하지 못했어요.':'알림 기능을 준비하지 못했어요.';
+    openSheet('pusherr',{step,code,hint});
+  }
 }
 async function disablePush(){
   try{ await API.commit([{type:'delete',path:'pushTokens/'+S.uid}]); }catch(e){}
@@ -1467,6 +1479,9 @@ const SHEETS={
       <div class="field"><label for="sn-menu">기본 메뉴</label><input type="text" id="sn-menu" value="매머드 아메리카노"></div>
       <div class="field"><label for="sn-price">기본 가격 (원)</label><input type="number" inputmode="numeric" id="sn-price" value="1800"></div>
       <div class="btn-row"><button class="btn" data-action="close-sheet">취소</button><button class="btn primary" data-action="setup-new-go">시작하기</button></div>`;
+  },
+  pusherr(a){
+    return `<h2>알림을 켜지 못했어요</h2><p>${esc(a.hint)}</p><div class="card" style="padding:12px 14px;margin:10px 0"><div class="k">단계</div><div style="font-weight:700">${esc(a.step)}</div><div class="k" style="margin-top:8px">오류 내용</div><div style="font-size:13px;word-break:break-all;font-family:ui-monospace,Menlo,monospace">${esc(a.code)}</div></div><p class="hint">이 화면을 캡처해서 보내주시면 원인을 바로 찾을 수 있어요.</p>${closeRow}`;
   },
   showjson(a){
     return `<h2>백업 내용</h2><p class="hint">아래 칸을 길게 눌러 전체 선택 후 복사해서 보관하세요.</p><textarea readonly id="json-out">${esc(a.json)}</textarea>${closeRow}`;
