@@ -453,7 +453,7 @@ function drawCandidates(sel){
   let act=activeMembers(); if(sel) act=act.filter(m=>sel.includes(m.id));
   return act;
 }
-function orderIds(day){const ids=members().map(m=>m.id).filter(id=>day.orders[id]);Object.keys(day.orders).forEach(id=>{if(!ids.includes(id))ids.push(id);});return ids;}
+function orderIds(day){const ids=members().map(m=>m.id).filter(id=>day.orders[id]);Object.keys(day.orders).forEach(id=>{if(!ids.includes(id))ids.push(id);});const p=payerOf(day);if(p&&ids.includes(p)){ids.splice(ids.indexOf(p),1);ids.unshift(p);}return ids;}
 const myName=()=>S.me?nameOf(S.me.memberId):'';
 
 /* ============ 저장 (모든 편집은 편집 기록과 함께 한 번에 저장) ============ */
@@ -740,6 +740,21 @@ async function importRun(o){
     await API.commit([{type:'set',path:'config/main',data:cleanCfg(o.config)},logOp(`백업 불러오기 (기록 ${Object.keys(o.days).length}일, 쿠폰 ${Object.keys(o.coupons).length}장)`)]);
     await writeDocs(o,true);
     toast('백업을 불러왔어요');
+  }catch(e){ onWriteError(e); }
+}
+async function resetData(opt){
+  if(!guardAdmin())return;
+  const ops=[], what=[];
+  if(opt.days){Object.keys(S.days).forEach(id=>ops.push({type:'delete',path:'days/'+id}));what.push(`커피 기록 ${Object.keys(S.days).length}일`);}
+  if(opt.coupons){Object.keys(S.coupons).forEach(id=>ops.push({type:'delete',path:'coupons/'+id}));what.push(`쿠폰 ${Object.keys(S.coupons).length}장`);}
+  if(opt.days||opt.coupons){if(S.game)ops.push({type:'delete',path:'games/current'});}
+  if(opt.logs){S.logs.forEach(l=>ops.push({type:'delete',path:'logs/'+l.id}));what.push(`편집 기록 ${S.logs.length}건`);}
+  if(!ops.length){toast('지울 내역이 없어요');return;}
+  closeSheet(); toast('초기화하는 중이에요…');
+  try{
+    for(let i=0;i<ops.length;i+=400) await API.commit(ops.slice(i,i+400));
+    await API.commit([logOp(`내역 초기화 (${what.join(', ')})`)]);
+    toast('초기화했어요');
   }catch(e){ onWriteError(e); }
 }
 function backupObj(){return {app:'coffee-ledger',version:1,exportedAt:new Date().toISOString(),config:S.cfg,days:S.days,coupons:S.coupons};}
@@ -1320,7 +1335,8 @@ function viewAdmin(){
     const t=API.toDate(d.createdAt)||(d.createdAtClient?new Date(d.createdAtClient):null);
     return `<button class="drow" data-action="device-sheet" data-uid="${esc(uid)}" style="width:100%"><div class="dinfo"><div class="nm">${esc(nameOf(d.memberId))} ${uid===S.uid?'<span class="pill gray sm">이 기기</span>':''} ${S.admins.includes(uid)?'<span class="pill blue sm">관리자</span>':''} ${cnt[d.memberId]>1?`<span class="pill gold sm">${cnt[d.memberId]}대</span>`:''}</div><div class="dsub">${esc(d.platform||'')} · ${shortId(uid)}${t?' · '+fmtTime(t)+' 등록':''}</div></div></button>`;}).join('')||'<p class="hint" style="padding:0 16px">등록된 기기가 없어요.</p>'}</section>`;
   h+=`<div class="sec-h">설정과 백업</div><div class="btn-row"><button class="btn" data-action="settings">설정</button><button class="btn" data-action="backup-save">백업 저장</button></div>
-    <button class="btn block small" data-action="import-open">백업 불러오기</button>`;
+    <button class="btn block small" data-action="import-open">백업 불러오기</button>
+    <div style="height:8px"></div><button class="btn block small danger" data-action="reset-open">내역 초기화</button>`;
   return h;
 }
 
@@ -1506,6 +1522,20 @@ const SHEETS={
       <div class="field"><label for="sn-price">기본 가격 (원)</label><input type="number" inputmode="numeric" id="sn-price" value="1800"></div>
       <div class="btn-row"><button class="btn" data-action="close-sheet">취소</button><button class="btn primary" data-action="setup-new-go">시작하기</button></div>`;
   },
+  reset(a){
+    const o=a.opt||(a.opt={days:true,coupons:true,logs:false});
+    const chk=(k,label,n)=>`<label class="chk" style="padding:8px 0;font-size:15px"><input type="checkbox" data-change="reset-opt" data-k="${k}" ${o[k]?'checked':''}> ${label} <span class="hint" style="margin:0">${n}</span></label>`;
+    return `<h2>내역 초기화</h2><div class="sub">지운 내역은 되돌릴 수 없어요</div>
+      <div style="display:flex;flex-direction:column">
+        ${chk('days','커피 기록 · 입금 내역',`${Object.keys(S.days).length}일`)}
+        ${chk('coupons','쿠폰 기록 · 행운 지수',`${Object.keys(S.coupons).length}장`)}
+        ${chk('logs','편집 기록',`${S.logs.length}건`)}
+      </div>
+      <p class="hint">멤버, 메뉴, 등록된 기기는 그대로 남아요.</p>
+      <button class="btn block small" data-action="backup-save">먼저 백업 저장하기</button>
+      <div class="field"><label for="reset-confirm">확인을 위해 <b>초기화</b> 라고 입력해 주세요</label><input type="text" id="reset-confirm" autocomplete="off"></div>
+      <div class="btn-row"><button class="btn" data-action="close-sheet">취소</button><button class="btn danger-fill" data-action="reset-go">초기화</button></div>`;
+  },
   plog({id}){
     const list=majorLogs().filter(l=>(l.data.memberId||'_')===id);
     const devs=[...new Set(list.map(l=>`${l.data.platform||''} ${shortId(l.data.uid)}`))];
@@ -1635,9 +1665,12 @@ const A={
   'reject-admin':d=>rejectAdmin(d.uid),
   'device-sheet':d=>openSheet('device',{uid:d.uid}),
   'device-remove':d=>{if(S.sheet&&S.sheet.args.confirm)removeDevice(d.uid);else{S.sheet.args.confirm=true;renderSheet(true,false);}},
-  'plog-sheet':d=>openSheet('plog',{id:d.id})
+  'plog-sheet':d=>openSheet('plog',{id:d.id}),
+  'reset-open':()=>{if(!guardAdmin())return;openSheet('reset',{});},
+  'reset-go':()=>{const v=($('#reset-confirm')||{}).value||'';if(v.trim()!=='초기화'){toast('"초기화"라고 입력해 주세요');return;}resetData(S.sheet.args.opt);}
 };
 const C={
+  'reset-opt':el=>{const a=S.sheet&&S.sheet.args;if(a&&a.opt)a.opt[el.dataset.k]=el.checked;},
   'custom-name':el=>{if(!guard())return;const v=el.value.trim();if(!v)return;const date=el.dataset.date,mid=el.dataset.mid,o=S.days[date]&&S.days[date].orders[mid];if(!o||(o.menuId==='custom'&&o.name===v))return;commit([dayOp(date,d=>{const x=d.orders[mid];x.menuId='custom';x.name=v;x.on=true;})],`${fmtShort(date)} ${nameOf(mid)} 메뉴 → ${v} (직접 입력)`);setTimeout(()=>{const i=$('#price-input');if(i){i.focus();i.select();}},80);},
   price:el=>{if(!guard())return;const v=Math.max(0,Math.round(Number(el.value)||0));const o=S.days[el.dataset.date]&&S.days[el.dataset.date].orders[el.dataset.mid];if(!o||Number(o.price)===v)return;commit([dayOp(el.dataset.date,d=>{d.orders[el.dataset.mid].price=v;})],`${fmtShort(el.dataset.date)} ${nameOf(el.dataset.mid)} 금액 → ${won(v)}`);toast(`${won(v)}으로 바꿨어요`);},
   'coupon-winner':el=>{if(!guard())return;const id=el.dataset.id;commit([couponOp(id,c=>{c.winnerId=el.value||null;if(!c.drawnAt)c.drawnAt=today();})],`쿠폰 당첨자 변경 → ${nameOf(el.value)}`);toast('당첨자를 바꿨어요');},
