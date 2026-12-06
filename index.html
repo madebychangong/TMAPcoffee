@@ -1315,6 +1315,7 @@ function viewHistory(){
   const ds=dayList().reverse();
   let h=`<section class="card adder"><label for="add-date">날짜를 골라서 기록 보기·추가</label>
     <div class="adder-row"><input type="date" id="add-date" value="${today()}"><button class="btn primary" data-action="add-date">열기</button></div></section>`;
+  if(!isAdmin()) return h+myHistory(ds);
   if(!ds.length)return h+'<p class="hint center">아직 기록이 없어요.</p>';
   const groups={}; ds.forEach(d=>{const k=d.date.slice(0,7);(groups[k]||(groups[k]=[])).push(d);});
   for(const [ym,list] of Object.entries(groups)){
@@ -1330,6 +1331,29 @@ function viewHistory(){
   return h;
 }
 
+function myHistory(ds){
+  const mid=S.me.memberId;
+  const mine=ds.filter(d=>{const o=(d.orders||{})[mid];return (o&&o.on)||payerOf(d)===mid;});
+  if(!mine.length) return '<p class="hint center">아직 마신 기록이 없어요.</p>';
+  const st=()=>({c:0,t:0,k:0}), add=(x,o)=>{if(!o||!o.on)return;x.c++;x.t+=amountOf(o);if(o.couponId)x.k++;};
+  const years={}, months={};
+  mine.forEach(d=>{const o=d.orders[mid], y=d.date.slice(0,4), m=d.date.slice(0,7);
+    add(years[y]||(years[y]=st()),o); (months[m]||(months[m]={s:st(),l:[]})).l.push(d); add(months[m].s,o);});
+  let h='';
+  Object.keys(years).sort().reverse().forEach(y=>{
+    const Y=years[y], ms=Object.keys(months).filter(m=>m.startsWith(y)).sort().reverse();
+    h+=`<div class="sec-h"><span>${y}년</span></div><section class="stats">
+      <div><div class="k">마신 잔</div><div class="v">${Y.c}잔</div></div>
+      <div><div class="k">금액</div><div class="v">${won(Y.t)}</div></div>
+      <div><div class="k">🍀 공짜 커피</div><div class="v">${Y.k}잔</div></div></section>`;
+    ms.forEach(m=>{const M=months[m];
+      h+=`<div class="sec-h month"><span>${Number(m.slice(5))}월</span><span>${M.s.c}잔 · ${won(M.s.t)}${M.s.k?` · 🍀 ${M.s.k}`:''}</span></div><section class="card">`;
+      h+=M.l.map(d=>{const o=d.orders[mid], on=o&&o.on, un=Object.entries(d.orders||{}).filter(([id,x])=>owes(id,x,d)).length;
+        return `<button class="hrow" data-action="go-day" data-date="${d.date}"><span class="hd">${fmtDay(d.date)}</span><span class="hc">${on?esc(o.name):'안 마심'}</span><span class="ht">${on?won(amountOf(o)):''}</span>${histPill(d,un)}</button>`;}).join('')+'</section>';
+    });
+  });
+  return h;
+}
 function histPill(d,un){
   if(isAdmin()) return un?`<span class="pill red sm">미입금 ${un}</span>`:'<span class="pill green sm">완료</span>';
   const o=(d.orders||{})[S.me.memberId];
