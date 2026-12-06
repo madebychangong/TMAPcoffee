@@ -406,10 +406,8 @@ const couponYear=c=>String(c.drawnAt||c.created||'').slice(0,4);
 // 쿠폰 당첨 횟수는 올해 것만 셈 (1월 1일에 리셋)
 const winCount=mid=>Object.values(S.coupons).filter(c=>c.winnerId===mid&&couponYear(c)===thisYear()).length;
 function drawCandidates(sel){
-  let act=activeMembers(); if(sel) act=act.filter(m=>sel.includes(m.id)); if(!act.length) return [];
-  if(S.cfg.drawMode==='random') return act;
-  const min=Math.min(...act.map(m=>winCount(m.id)));
-  return act.filter(m=>winCount(m.id)===min);
+  let act=activeMembers(); if(sel) act=act.filter(m=>sel.includes(m.id));
+  return act;
 }
 function orderIds(day){const ids=members().map(m=>m.id).filter(id=>day.orders[id]);Object.keys(day.orders).forEach(id=>{if(!ids.includes(id))ids.push(id);});return ids;}
 const myName=()=>S.me?nameOf(S.me.memberId):'';
@@ -616,7 +614,7 @@ function validBackup(o){
   return Object.keys(o.days).every(k=>DATE_RE.test(k))&&Object.keys(o.coupons).every(k=>ID_RE.test(k))&&o.config.members.every(m=>m&&ID_RE.test(m.id));
 }
 function cleanCfg(c){
-  return {members:c.members.map(m=>({id:m.id,name:String(m.name||''),active:m.active!==false})),menus:(c.menus||[]).map(m=>({id:m.id,name:String(m.name||''),price:m.price==null?null:Number(m.price)})),payerId:c.payerId||null,defaultMenuId:c.defaultMenuId||null,drawMode:c.drawMode==='random'?'random':'fair'};
+  return {members:c.members.map(m=>({id:m.id,name:String(m.name||''),active:m.active!==false})),menus:(c.menus||[]).map(m=>({id:m.id,name:String(m.name||''),price:m.price==null?null:Number(m.price)})),payerId:c.payerId||null,defaultMenuId:c.defaultMenuId||null,drawMode:'random'};
 }
 async function writeDocs(o,deleteMissing){
   const ops=[];
@@ -694,7 +692,7 @@ function spin(){
   const box=$('#slot'), btn=$('#spin-btn'); if(btn)btn.disabled=true;
   const finish=()=>{
     a.phase='done'; a.winnerId=winner.id;
-    const txt=`쿠폰 추첨 → ${winner.name} 당첨 (${S.cfg.drawMode==='random'?'완전 랜덤':'골고루'}, 후보 ${cands.length}명)`;
+    const txt=`쿠폰 추첨 → ${winner.name} 당첨 (후보 ${cands.length}명)`;
     if(a.couponId&&S.coupons[a.couponId]) commit([couponOp(a.couponId,c=>{c.winnerId=winner.id;c.drawnAt=today();})],txt);
     else{
       a.couponId=rid('c'); a.couponData={created:today(),winnerId:winner.id,drawnAt:today(),usedDate:null,note:'추첨'};
@@ -800,7 +798,7 @@ function luckHTML(mid){
   if(!total) return h+'<section class="card empty sm"><p>올해는 아직 당첨된 쿠폰이 없어요.</p></section>';
   const avg=total/Math.max(1,act.length), idx=Math.round(mine/avg*100);
   const rank=1+wins.filter(x=>x.w>mine).length;
-  const label=idx>=200?'행운의 커피 요정이에요 ✨':idx>=130?'운이 좋은 편이에요 🍀':idx>=70?'딱 평균이에요 🙂':mine>0?'조금 아쉬워요. 곧 또 올 거예요':(S.cfg.drawMode==='random'?'아직 당첨이 없어요. 다음엔 꼭!':'아직 당첨이 없어요. 골고루 모드라 곧 차례가 와요');
+  const label=idx>=200?'행운의 커피 요정이에요 ✨':idx>=130?'운이 좋은 편이에요 🍀':idx>=70?'딱 평균이에요 🙂':mine>0?'조금 아쉬워요. 곧 또 올 거예요':'아직 당첨이 없어요. 다음엔 꼭!';
   const maxW=Math.max(1,...wins.map(x=>x.w));
   h+=`<section class="card" style="padding:16px">
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px">
@@ -897,7 +895,7 @@ function viewCoupons(){
   let h=`<button class="btn primary block" data-action="draw" style="min-height:56px;font-size:16px">${I.dice} 쿠폰 추첨하기</button>
   <p class="hint center">누를 때마다 한 장씩 추첨해요. 당첨되면 오늘 커피에 바로 적용할 수 있어요.</p>`;
   const wins=activeMembers().map(m=>({m,w:winCount(m.id),u:unusedCoupons(m.id).length})), maxW=Math.max(1,...wins.map(x=>x.w));
-  h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>${S.cfg.drawMode==='random'?'완전 랜덤':'골고루'} 모드</span></div><section class="card board">${wins.map(x=>`
+  h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>1월 1일에 리셋</span></div><section class="card board">${wins.map(x=>`
     <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span>${x.u?`<span class="pill gold sm">${x.u}장 보유</span>`:'<span></span>'}</div>`).join('')}</section>`;
   h+='<div class="sec-h">쿠폰 기록</div>';
   if(!all.length)h+='<section class="card empty sm"><p>아직 쿠폰 기록이 없어요.<br>위의 <b>쿠폰 추첨하기</b>로 시작해 보세요.</p></section>';
@@ -1039,16 +1037,11 @@ const SHEETS={
     }
     const ad=a.applyDate||today();
     if(!a.sel)a.sel=defaultSel(ad);
-    const mode=S.cfg.drawMode==='random'?'random':'fair', cands=drawCandidates(a.sel), dk=drinkersOf(ad);
-    const modeUI=isAdmin()?`<div class="seg"><button aria-pressed="${mode==='fair'}" data-action="draw-mode" data-mode="fair">골고루</button><button aria-pressed="${mode==='random'}" data-action="draw-mode" data-mode="random">완전 랜덤</button></div>`:`<div class="pill gray">${mode==='fair'?'골고루':'완전 랜덤'} 모드</div>`;
-    const dl=ad===today()?'오늘':fmtShort(ad);
-    const reduced=mode==='fair'&&cands.length<a.sel.length;
-    return `<h2>쿠폰 추첨</h2><div class="sub">당첨되면 ${ad===today()?'오늘':fmtShort(ad)} 커피에 바로 적용할 수 있어요</div>${modeUI}
-      <p class="hint">${mode==='fair'?'올해 당첨 횟수가 가장 적은 사람 중에서 뽑아요. 한 바퀴 돌면, 그리고 1월이 되면 다시 모두가 후보예요.':'참여 중인 모두가 같은 확률이에요.'}</p>
+    const dk=drinkersOf(ad), dl=ad===today()?'오늘':fmtShort(ad);
+    return `<h2>쿠폰 추첨</h2><div class="sub">켜진 사람 모두 같은 확률이에요. 당첨되면 ${dl} 커피에 바로 적용할 수 있어요</div>
       <div class="sec-h"><span>참여할 사람 ${a.sel.length}명</span><span>눌러서 켜기/끄기</span></div>
       <div class="chips" style="margin-bottom:8px"><button class="chip" data-action="draw-today" ${dk.length?'':'disabled'}>☕ ${dl} 마신 사람 불러오기${dk.length?` (${dk.length})`:''}</button><button class="chip" data-action="draw-all">전체 선택</button></div>
       <div class="cands">${activeMembers().map(m=>`<button class="chip" aria-pressed="${a.sel.includes(m.id)}" data-action="draw-pick" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
-      ${reduced?`<p class="hint">골고루 모드라 이 중 올해 당첨이 가장 적은 <b>${cands.map(m=>esc(m.name)).join(', ')}</b> 중에서 뽑아요.</p>`:''}
       <div class="slot" id="slot" aria-live="polite">?</div>
       <button class="btn primary block" id="spin-btn" data-action="spin">${I.dice} 추첨 시작</button>`;
   },
@@ -1128,7 +1121,7 @@ function saveSettings(){
   if(!mem.length){toast('멤버를 한 명 이상 넣어주세요');return;}
   const menus=dr.menus.filter(m=>m.name);
   if(!menus.length){toast('메뉴를 하나 이상 넣어주세요');return;}
-  const cfg={members:mem,menus,payerId:mem.some(m=>m.id===dr.payerId)?dr.payerId:null,defaultMenuId:menus.some(m=>m.id===dr.defaultMenuId)?dr.defaultMenuId:menus[0].id,drawMode:S.cfg.drawMode==='random'?'random':'fair'};
+  const cfg={members:mem,menus,payerId:mem.some(m=>m.id===dr.payerId)?dr.payerId:null,defaultMenuId:menus.some(m=>m.id===dr.defaultMenuId)?dr.defaultMenuId:menus[0].id,drawMode:'random'};
   saveCfg(cfg,'설정 변경 (멤버·메뉴)'); closeSheet(); toast('설정을 저장했어요');
 }
 
@@ -1162,7 +1155,6 @@ const A={
   'draw-pick':d=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;const i=a.sel.indexOf(d.id);if(i>=0)a.sel.splice(i,1);else a.sel.push(d.id);renderSheet(true,false);},
   'draw-today':()=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;const t=drinkersOf(a.applyDate||today());if(!t.length){toast('그날 마신 사람이 없어요');return;}a.sel=t;renderSheet(true,false);toast(`마신 사람 ${t.length}명을 불러왔어요`);},
   'draw-all':()=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;a.sel=activeMembers().map(m=>m.id);renderSheet(true,false);},
-  'draw-mode':d=>{if(!guardAdmin())return;saveCfg(Object.assign(clone(S.cfg),{drawMode:d.mode}),`추첨 방식 → ${d.mode==='random'?'완전 랜덤':'골고루'}`);setTimeout(()=>renderSheet(true,false),50);},
   spin:()=>spin(),
   'coupon-sheet':d=>{const c=S.coupons[d.id];if(c&&!c.winnerId)openSheet('draw',{couponId:d.id});else openSheet('coupon',{id:d.id});},
   'coupon-unuse':d=>couponUnuse(d.id),
@@ -1196,7 +1188,7 @@ const A={
     const names=[me,...others.filter(n=>n!==me)];
     const mem=names.map((n,i)=>({id:'m'+(i+1),name:n,active:true}));
     const mname=($('#sn-menu').value||'').trim()||'커피', mp=($('#sn-price').value||'').trim();
-    const cfg={members:mem,menus:[{id:'u1',name:mname,price:mp===''?null:Math.max(0,Math.round(Number(mp)||0))}],payerId:'m1',defaultMenuId:'u1',drawMode:'fair'};
+    const cfg={members:mem,menus:[{id:'u1',name:mname,price:mp===''?null:Math.max(0,Math.round(Number(mp)||0))}],payerId:'m1',defaultMenuId:'u1',drawMode:'random'};
     setupWith(cfg,null,'m1');
   },
   'pick-name':d=>openSheet('pick',{id:d.id}),
