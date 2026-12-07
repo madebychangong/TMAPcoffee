@@ -428,7 +428,7 @@ const I={
 const small=svg=>svg.replace('<svg','<svg width="14" height="14"');
 
 /* ============ 상태 ============ */
-const BUILD='1206163735';
+const BUILD='1207172802';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'}); if(!r.ok)return;
@@ -727,9 +727,9 @@ async function disablePush(){
 function pushCard(){
   if(!pushReady())return '';
   let inner;
-  if(pushOn) inner=`<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>🔔 알림 켜짐</b><div class="hint" style="margin:2px 0 0">게임이 시작되거나 결과가 나오면 알려드려요</div></div><button class="btn small" data-action="push-off">끄기</button></div>`;
+  if(pushOn) inner=`<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>🔔 알림 켜짐</b></div><button class="btn small" data-action="push-off">끄기</button></div>`;
   else if(IS_IOS&&!isStandalone()) inner='<b>🔔 게임 알림</b><div class="hint" style="margin:4px 0 0">아이폰은 <b>홈 화면에 추가한 앱</b>에서 알림을 켤 수 있어요.</div>';
-  else inner='<b>🔔 게임 알림</b><div class="hint" style="margin:4px 0 8px">카드·룰렛·사다리가 시작되거나 결과가 나오면 알려드려요.</div><button class="btn small primary" data-action="push-on">알림 받기</button>';
+  else inner='<div style="display:flex;align-items:center;gap:10px"><b style="flex:1">🔔 게임 알림</b><button class="btn small primary" data-action="push-on">알림 받기</button></div>';
   return `<div class="sec-h">알림</div><section class="card" style="padding:14px 16px">${inner}</section>`;
 }
 
@@ -1168,10 +1168,9 @@ function viewSetup(){
 function viewRegister(){
   const act=activeMembers().filter(m=>S.adminJoin||m.id!==S.cfg.payerId);
   let tip='';
-  if(!isStandalone()) tip=`<div class="note">${IS_IOS?'홈 화면 앱으로 쓸 거라면 <b>먼저 공유 버튼 → "홈 화면에 추가"</b>를 하고, 홈 화면 아이콘으로 열어서 이름을 골라주세요.':'홈 화면 앱으로 쓸 거라면 <b>먼저 메뉴(⋮) → "홈 화면에 추가"</b>를 하고, 홈 화면 아이콘으로 열어서 이름을 골라주세요.'} 여기서 고르면 홈 화면 앱에서 한 번 더 골라야 해요.</div>`;
+  if(!isStandalone()) tip=`<div class="note"><b>홈 화면에 추가</b>한 앱에서 골라주세요.</div>`;
   return `${tip}<section class="card" style="padding:20px 18px">
     <div class="reg-title" data-action="reg-secret">누구세요?</div>
-    <p class="hint" style="margin:0">내 이름을 눌러주세요. 한 번 정하면 바꿀 수 없어요.</p>
     <div class="reg-grid">${act.map(m=>`<button class="reg-btn" data-action="pick-name" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
   </section>`;
 }
@@ -1254,8 +1253,7 @@ function viewToday(){
   h+=`<section class="card rows">${ids.map(id=>rowHTML(date,id,day.orders[id])).join('')}</section>`;
   const missing=activeMembers().filter(m=>!day.orders[m.id]);
   if(missing.length)h+=`<div class="add-missing"><span class="hint">목록에 없는 멤버</span>${missing.map(m=>`<button class="chip" data-action="add-to-day" data-id="${esc(m.id)}">${small(I.plus)} ${esc(m.name)}</button>`).join('')}</div>`;
-  h+=`<div class="tools"><button class="btn small" data-action="draw">${I.dice} 쿠폰 추첨</button>${isAdmin()?'<button class="btn small" data-action="all-on">전원 체크</button><button class="btn small" data-action="all-off">전원 해제</button><button class="btn small danger" data-action="delete-day">이 날 삭제</button>':''}</div>
-    <p class="hint center">이름을 누르면 체크·해제, ⋯ 를 누르면 메뉴·쿠폰·입금을 바꿔요.</p>`;
+  h+=`<div class="tools"><button class="btn small" data-action="draw">${I.dice} 쿠폰 추첨</button>${isAdmin()?'<button class="btn small" data-action="all-on">전원 체크</button><button class="btn small" data-action="all-off">전원 해제</button><button class="btn small danger" data-action="delete-day">이 날 삭제</button>':''}</div>`;
   return h;
 }
 function myDayCell(day){
@@ -1322,7 +1320,7 @@ function monthHTML(){
 function viewCoupons(){
   const all=couponsSorted();
   let h=`<button class="btn primary block" data-action="draw" style="min-height:56px;font-size:16px">${I.dice} 쿠폰 추첨하기</button>
-  <p class="hint center">누를 때마다 추첨해요. 당첨자에게 쿠폰을 <b>적용했을 때만</b> 아래 기록에 남아요.</p>`;
+  `;
   const wins=activeMembers().map(m=>({m,w:winCount(m.id),u:unusedCoupons(m.id).length})), maxW=Math.max(1,...wins.map(x=>x.w));
   h+=`<div class="sec-h"><span>${thisYear()}년 당첨 현황</span><span>1월 1일에 리셋</span></div><section class="card board">${wins.map(x=>`
     <div class="brow"><span class="nm">${esc(x.m.name)}</span><div class="bar gold"><i style="width:${x.w?Math.round(x.w/maxW*100):0}%"></i></div><span class="cnt">${x.w}회</span><span></span></div>`).join('')}</section>`;
@@ -1480,7 +1478,7 @@ const SHEETS={
     h+='<div class="sec-h">쿠폰</div>';
     if(o.couponId)h+=`<button class="btn gold block" data-action="coupon-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 쿠폰 사용 중 · 눌러서 취소</button>`;
     else if(avail.length)h+=`<button class="btn block" data-action="coupon-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 당첨 쿠폰 쓰기 (${avail.length}장 남음)</button>`;
-    else h+=`<button class="btn block" data-action="coupon-new-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 쿠폰 등록하고 바로 쓰기</button><p class="hint">당첨된 쿠폰이 없어요. 추첨 없이 쓴 쿠폰이면 이걸 눌러 기록하세요.</p>`;
+    else h+=`<button class="btn block" data-action="coupon-new-apply" data-date="${date}" data-mid="${esc(mid)}">${I.ticket} 쿠폰 등록하고 바로 쓰기</button>`;
     if(payer)h+='<p class="hint">이 날 결제한 사람이에요.</p>';
     else if(isAdmin()||S.me.memberId===dayP)h+=`<button class="btn block small" data-action="set-payer" data-date="${date}" data-mid="${esc(mid)}">💳 이 사람이 결제했어요</button>`;
     else if(o.on&&amt>0&&canSeePay(mid,date))h+=`<div class="sec-h">입금</div><div class="seg paid"><button class="g" aria-pressed="${!!o.paid}" data-action="set-paid" data-date="${date}" data-mid="${esc(mid)}" data-paid="1">입금 받았어요</button><button class="r" aria-pressed="${!o.paid}" data-action="set-paid" data-date="${date}" data-mid="${esc(mid)}" data-paid="0">아직이에요</button></div>${o.paid&&o.paidAt?`<p class="hint">${fmtDay(o.paidAt)}에 받음</p>`:''}`;
@@ -1495,7 +1493,7 @@ const SHEETS={
         <button class="pitem" aria-pressed="false" data-action="pay-one" data-date="${x.date}" data-mid="${esc(mid)}"><span class="box">${I.check}</span><span class="pd">${fmtDay(x.date)}</span><span class="pm">${esc(x.o.name)}</span><span class="pa">${won(amountOf(x.o))}</span></button>`).join('')}</div>`;
     }
     if(paid.length)h+=`<div class="sec-h">최근 받은 것</div><div class="plist">${paid.map(x=>`
-        <button class="pitem" aria-pressed="true" data-action="pay-one" data-date="${x.date}" data-mid="${esc(mid)}" aria-label="입금 취소"><span class="box">${I.check}</span><span class="pd">${fmtDay(x.date)}</span><span class="pm">${x.o.paidAt?fmtShort(x.o.paidAt)+' 받음':'받음'}</span><span class="pa">${won(amountOf(x.o))}</span></button>`).join('')}</div><p class="hint">받은 것을 다시 누르면 미입금으로 돌아가요.</p>`;
+        <button class="pitem" aria-pressed="true" data-action="pay-one" data-date="${x.date}" data-mid="${esc(mid)}" aria-label="입금 취소"><span class="box">${I.check}</span><span class="pd">${fmtDay(x.date)}</span><span class="pm">${x.o.paidAt?fmtShort(x.o.paidAt)+' 받음':'받음'}</span><span class="pa">${won(amountOf(x.o))}</span></button>`).join('')}</div>`;
     return h+closeRow;
   },
   coupon({id,confirmDel}){
@@ -1505,7 +1503,6 @@ const SHEETS={
       <div class="field"><label for="coupon-winner">당첨자</label><select id="coupon-winner" data-change="coupon-winner" data-id="${esc(id)}" ${c.usedDate?'disabled':''}>
       ${members().map(m=>`<option value="${esc(m.id)}" ${c.winnerId===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>`;
     if(c.usedDate)h+=`<p>${fmtDay(c.usedDate)}에 사용했어요.</p><button class="btn block" data-action="coupon-unuse" data-id="${esc(id)}">사용 취소하기</button>`;
-    else h+='<p class="hint">쿠폰을 쓸 땐 오늘 탭에서 그 사람의 ⋯ 버튼을 누르세요.</p>';
     if(isAdmin()) h+=`<div class="btn-row"><button class="btn ${confirmDel?'danger-fill':'danger'}" data-action="coupon-del" data-id="${esc(id)}">${confirmDel?'정말 지울게요':'쿠폰 지우기'}</button><button class="btn" data-action="close-sheet">닫기</button></div>`;
     else h+=closeRow;
     return h;
@@ -1514,7 +1511,7 @@ const SHEETS={
     if(a.phase==='done'){
       const wid=a.winnerId, w=nameOf(wid), date=a.applyDate||today(), dl=date===today()?'오늘':fmtShort(date), day=S.days[date], o=day&&day.orders[wid];
       let act;
-      if(o) act=`<button class="btn primary block" data-action="apply-drawn">${I.ticket} ${dl} 커피에 쿠폰 적용</button><div style="height:8px"></div><button class="btn block" data-action="close-sheet">적용 안 함</button><p class="hint center">적용해야 쿠폰 기록에 남아요.</p>`;
+      if(o) act=`<button class="btn primary block" data-action="apply-drawn">${I.ticket} ${dl} 커피에 쿠폰 적용</button><div style="height:8px"></div><button class="btn block" data-action="close-sheet">적용 안 함</button>`;
       else act=`<p class="center hint">${dl} 기록에 ${esc(w)}님이 없어서 적용할 수 없어요.<br>쿠폰을 쓸 땐 그날 기록에서 이름 옆 🎟 버튼을 누르면 돼요.</p><button class="btn primary block" data-action="close-sheet">확인</button>`;
       return `<h2>추첨 결과</h2><div class="sub">${fmtDay(today())} 추첨</div><div class="slot win">${esc(w)}</div>
         <p class="center">${esc(w)}님 당첨! 🎉</p>${act}`;
@@ -1530,7 +1527,7 @@ const SHEETS={
       else{stage=`<div class="card-intro"><b>${ic} 다 같이 ${nm}</b><br>시작하면 켜진 사람 폰에 ${nm} 화면이 떠요.<br>각자 <b>내 ${unit}${eul(unit)}</b> 고르면, 시작한 사람이 <b>한 번에 공개</b>해요.</div>`;btnTxt=`${ic} ${nm} 시작 (${ncand}명)`;}
     }
     else {stage='<div class="slot" id="slot" aria-live="polite">?</div>';btnTxt=`${I.dice} 추첨 시작`;}
-    return `<h2>쿠폰 추첨</h2><div class="sub">켜진 사람 모두 같은 확률이에요. 당첨되면 ${dl} 커피에 쿠폰을 적용할 수 있어요</div>
+    return `<h2>쿠폰 추첨</h2>
       <div class="seg four">${METHODS.map(([k,l])=>`<button aria-pressed="${drawMethod===k}" data-action="draw-method" data-m="${k}">${l}</button>`).join('')}</div>
       <div class="sec-h"><span>참여할 사람 ${a.sel.length}명</span><span>눌러서 켜기/끄기</span></div>
       <div class="chips" style="margin-bottom:8px"><button class="chip" data-action="draw-today" ${dk.length?'':'disabled'}>☕ ${dl} 마신 사람 불러오기${dk.length?` (${dk.length})`:''}</button><button class="chip" data-action="draw-all">전체 선택</button></div>
@@ -1546,7 +1543,7 @@ const SHEETS={
     const p=Object.keys(picks).length, host=isHost(), canProxy=host||isAdmin(), me=S.me.memberId;
     let h=`<h2>${gic} ${gnm}</h2><div class="sub">${esc(nameOf(g.starterId))}님이 시작 · ${g.status==='picking'?`${p}/${n}명 골랐어요`:g.status==='revealed'?'결과 공개!':'끝났어요'}</div>`;
     if(g.status==='picking'){
-      if(g.cands.includes(me)&&picks[me]==null) h+=`<p class="hint" style="color:var(--ink);font-size:14px"><b>내 ${gunit}${eul(gunit)} 골라주세요.</b> 쿠폰은 공개할 때까지 아무도 몰라요.</p>`;
+      if(g.cands.includes(me)&&picks[me]==null) h+=`<p class="hint" style="color:var(--ink);font-size:14px"><b>내 ${gunit}${eul(gunit)} 골라주세요.</b></p>`;
       else if(picks[me]!=null) h+=`<p class="hint">${picks[me]+1}번 ${gunit}${eul(gunit)} 골랐어요. 공개를 기다려요!</p>`;
       const left=g.cands.filter(id=>picks[id]==null);
       if(canProxy&&left.length) h+=`<div class="sec-h"><span>대신 골라주기</span><span>이름 → ${gunit} 순서로</span></div><div class="chips" style="margin-bottom:6px">${left.map(id=>`<button class="chip" aria-pressed="${a.proxy===id}" data-action="game-proxy" data-id="${esc(id)}">${esc(nameOf(id))}</button>`).join('')}${host?'<button class="chip" data-action="game-auto">🎲 남은 자리 자동 배정</button>':''}</div>`;
@@ -1584,18 +1581,18 @@ const SHEETS={
     let h=`<h2>${esc(nameOf(d.memberId))}</h2><div class="sub">${esc(d.platform||'')} · ${shortId(uid)}${t?' · '+fmtTime(t)+' 등록':''}</div>`;
     if(S.admins.includes(uid))h+='<p><span class="pill blue">관리자 기기</span></p>';
     if(uid===S.uid)return h+'<p class="hint">지금 쓰고 있는 기기예요.</p>'+closeRow;
-    h+='<p class="hint">등록을 해제하면 이 기기는 다시 이름을 고르는 화면이 나와요. 지금까지의 편집 기록은 그대로 남아요.</p>';
+    h+='<p class="hint">등록을 해제하면 이 기기는 다시 이름을 고르는 화면이 나와요.</p>';
     if(!S.admins.includes(uid)&&S.devices[uid]) h+=`<button class="btn block small" data-action="approve-admin" data-uid="${esc(uid)}">이 기기를 관리자로 만들기</button>`;
     return h+`<div class="btn-row"><button class="btn" data-action="close-sheet">닫기</button><button class="btn ${confirm?'danger-fill':'danger'}" data-action="device-remove" data-uid="${esc(uid)}">${confirm?'정말 해제할게요':'등록 해제'}</button></div>`;
   },
   settings({draft}){
-    return `<h2>설정</h2><div class="sub">바꾼 뒤 맨 아래 저장을 눌러주세요</div>
+    return `<h2>설정</h2>
       <div class="sec-h">멤버</div>
       ${draft.members.map((m,i)=>`<div class="set-row"><input type="text" id="mn-${i}" value="${esc(m.name)}" placeholder="이름" aria-label="멤버 ${i+1} 이름">
         <label class="chk"><input type="checkbox" id="ma-${i}" ${m.active!==false?'checked':''}> 참여</label>
         <label class="chk"><input type="radio" name="payer" value="${esc(m.id)}" ${draft.payerId===m.id?'checked':''}> 기본 결제자</label></div>`).join('')}
       <button class="btn block small" data-action="mem-add">${I.plus} 멤버 추가</button>
-      <div class="sec-h">메뉴</div><p class="hint">가격을 비우면 마실 때마다 금액을 직접 적어요. 왼쪽 동그라미는 새 날짜의 기본 메뉴예요.</p>
+      <div class="sec-h">메뉴</div>
       ${draft.menus.map((m,i)=>`<div class="set-row menu"><input type="radio" name="defmenu" value="${esc(m.id)}" ${draft.defaultMenuId===m.id?'checked':''} aria-label="기본 메뉴">
         <input type="text" id="un-${i}" value="${esc(m.name)}" placeholder="메뉴 이름" aria-label="메뉴 ${i+1} 이름">
         <input type="number" inputmode="numeric" id="up-${i}" value="${m.price==null?'':m.price}" placeholder="직접" aria-label="메뉴 ${i+1} 가격">
@@ -1610,7 +1607,7 @@ const SHEETS={
         ${a.setup?`<p>이 기기는 <b>${esc((o.config.members.find(m=>m.id===o.config.payerId)||o.config.members[0]).name)}</b>님(관리자)으로 등록돼요.</p>`:'<p class="hint">지금 있는 기록은 이 백업 내용으로 바뀌어요.</p>'}
         <div class="btn-row"><button class="btn" data-action="close-sheet">취소</button><button class="btn ${a.setup?'primary':'danger-fill'}" data-action="import-yes">${a.setup?'시작하기':'바꾸기'}</button></div>`;
     }
-    return `<h2>백업 불러오기</h2><div class="sub">백업 파일을 고르거나 내용을 붙여넣어요</div>
+    return `<h2>백업 불러오기</h2>
       <div class="field"><label for="import-file">백업 파일</label><input type="file" id="import-file" accept=".json,application/json,text/plain" data-change="import-file"></div>
       <div class="field"><label for="import-text">또는 붙여넣기</label><textarea id="import-text" placeholder='{"app":"coffee-ledger", ...}'></textarea></div>
       <div class="btn-row"><button class="btn" data-action="close-sheet">취소</button><button class="btn primary" data-action="import-check">확인</button></div>`;
@@ -1647,10 +1644,10 @@ const SHEETS={
     return h+closeRow;
   },
   pusherr(a){
-    return `<h2>알림을 켜지 못했어요</h2><p>${esc(a.hint)}</p><div class="card" style="padding:12px 14px;margin:10px 0"><div class="k">단계</div><div style="font-weight:700">${esc(a.step)}</div><div class="k" style="margin-top:8px">오류 내용</div><div style="font-size:13px;word-break:break-all;font-family:ui-monospace,Menlo,monospace">${esc(a.code)}</div></div><p class="hint">이 화면을 캡처해서 보내주시면 원인을 바로 찾을 수 있어요.</p>${closeRow}`;
+    return `<h2>알림을 켜지 못했어요</h2><p>${esc(a.hint)}</p><div class="card" style="padding:12px 14px;margin:10px 0"><div class="k">단계</div><div style="font-weight:700">${esc(a.step)}</div><div class="k" style="margin-top:8px">오류 내용</div><div style="font-size:13px;word-break:break-all;font-family:ui-monospace,Menlo,monospace">${esc(a.code)}</div></div>${closeRow}`;
   },
   showjson(a){
-    return `<h2>백업 내용</h2><p class="hint">아래 칸을 길게 눌러 전체 선택 후 복사해서 보관하세요.</p><textarea readonly id="json-out">${esc(a.json)}</textarea>${closeRow}`;
+    return `<h2>백업 내용</h2><textarea readonly id="json-out">${esc(a.json)}</textarea>${closeRow}`;
   }
 };
 
