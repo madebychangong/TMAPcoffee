@@ -428,7 +428,7 @@ const I={
 const small=svg=>svg.replace('<svg','<svg width="14" height="14"');
 
 /* ============ 상태 ============ */
-const BUILD='1207172802';
+const BUILD='1208112450';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'}); if(!r.ok)return;
@@ -1168,7 +1168,7 @@ function viewSetup(){
 function viewRegister(){
   const act=activeMembers().filter(m=>S.adminJoin||m.id!==S.cfg.payerId);
   let tip='';
-  if(!isStandalone()) tip=`<div class="note"><b>홈 화면에 추가</b>한 앱에서 골라주세요.</div>`;
+  if(IS_IOS&&!isStandalone()) tip=`<div class="note"><b>홈 화면에 추가</b>한 앱에서 골라주세요.</div>`;
   return `${tip}<section class="card" style="padding:20px 18px">
     <div class="reg-title" data-action="reg-secret">누구세요?</div>
     <div class="reg-grid">${act.map(m=>`<button class="reg-btn" data-action="pick-name" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
