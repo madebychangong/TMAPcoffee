@@ -380,7 +380,7 @@ async function firebaseAdapter(){
       return M.getToken(M.getMessaging(app),{vapidKey,serviceWorkerRegistration:reg});
     },
     async transact(p,fn){
-      return F.runTransaction(fs,async tx=>{const s=await tx.get(ref(p));const f=fn(s.exists()?s.data():null);if(f)tx.update(ref(p),f);return f;});
+      return F.runTransaction(fs,async tx=>{const s=await tx.get(ref(p));const f=fn(s.exists()?s.data():null);if(f&&f.__set)tx.set(ref(p),f.__set);else if(f)tx.update(ref(p),f);return f;});
     },
     serverTime:()=>F.serverTimestamp(),
     toDate:t=>(t&&typeof t.toDate==='function')?t.toDate():null
@@ -431,7 +431,7 @@ const I={
 const small=svg=>svg.replace('<svg','<svg width="14" height="14"');
 
 /* ============ 상태 ============ */
-const BUILD='1222180124';
+const BUILD='1222182821';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store'}); if(!r.ok)return;
@@ -837,7 +837,7 @@ function applyDrawn(){
 }
 
 const GAME_INFO={card:['🃏','카드 뽑기','카드'],wheel:['🎡','룰렛','칸'],ladder:['🪜','사다리 타기','자리']};
-const eul=u=>u==='칸'?'을':'를';
+const eul=u=>{const c=String(u).charCodeAt(String(u).length-1);return (c>=0xAC00&&c<=0xD7A3&&(c-0xAC00)%28)?'을':'를';};
 function paintWheel(cv,labels){
   const ctx=cv.getContext('2d'), W=cv.width, r=W/2-6, n=labels.length; ctx.clearRect(0,0,W,W);
   if(!n)return; const seg=Math.PI*2/n;
@@ -988,9 +988,19 @@ function startGame(kind){
   const cands=drawCandidates(a.sel); if(cands.length<2){toast('두 명 이상 골라주세요');return;}
   let ladder=null; if(kind==='ladder'){const L=makeLadder(cands.length);ladder={rows:L.rows,rungs:Object.keys(L.rungs)};}
   const data=stamp({gid:rid('g'),kind,status:'picking',day:today(),date:a.applyDate||today(),startedBy:S.uid,starterId:S.me.memberId,cands:cands.map(m=>m.id),picks:{},ladder,winnerId:null,winnerCard:null,spinDeg:null,prizeCol:null,applied:false,startedAt:new Date().toISOString()});
-  commit([{type:'set',path:'games/current',data}],`${GAME_INFO[kind][1]} 시작 (${cands.length}명)`).then(ok=>{if(ok)notifyPush();});
-  S.game=data; autoOpened=data.gid; openSheet('game',{});
+  if(gameBusy)return; gameBusy=true;
+  API.transact('games/current',cur=>{
+    if(cur&&cur.status!=='closed'&&cur.day===today()) throw new UserMsg('이미 진행 중인 게임이 있어요');
+    return {__set:data};
+  }).then(()=>{
+    gameBusy=false; S.game=data; autoOpened=data.gid; openSheet('game',{});
+    API.commit([logOp(`${GAME_INFO[kind][1]} 시작 (${cands.length}명)`)]).catch(()=>{}); notifyPush();
+  }).catch(e=>{
+    gameBusy=false;
+    if(e instanceof UserMsg){toast(e.message);openSheet('game',{});} else toast('연결이 불안정해요. 다시 눌러주세요');
+  });
 }
+let gameBusy=false;
 function gameUpdate(fields,text){
   const op={type:'update',path:'games/current',data:Object.assign({lastEditBy:S.uid,lastEditAt:new Date().toISOString()},fields)};
   return API.commit(isMinor(text)?[op]:[op,logOp(text)]).catch(onWriteError);
@@ -1043,13 +1053,22 @@ function revealGame(){
   if(!guard())return;
   const g=S.game; if(!g||g.status!=='picking')return;
   if(!isHost()){toast('게임을 시작한 사람만 공개할 수 있어요');return;}
-  const vp=validPicks(g), left=g.cands.filter(id=>vp[id]==null); if(left.length){toast(`${left.map(nameOf).join(', ')}님이 아직 안 골랐어요`);return;}
-  const dup=Object.values(vp).find((v,i,a)=>a.indexOf(v)!==i); if(dup!=null){toast(`${dup+1}번 자리가 겹쳤어요`);return;}
-  const w=g.cands[rnd(g.cands.length)], slot=vp[w], n=g.cands.length, kind=g.kind||'card';
-  const extra={};
-  if(kind==='wheel'){const seg=360/n;extra.spinDeg=360*7-((slot+0.5)*seg+(Math.random()-0.5)*seg*0.7);}
-  if(kind==='ladder'){extra.prizeCol=traceLadder(gameLadder(g),slot).end;}
-  gameUpdate(Object.assign({status:'revealed',winnerId:w,winnerCard:slot,revealedAt:new Date().toISOString()},extra),`${GAME_INFO[kind][1]} 공개 → ${nameOf(w)} 당첨 (${n}명)`).then(()=>notifyPush());
+  const vp0=validPicks(g), left0=g.cands.filter(id=>vp0[id]==null); if(left0.length){toast(`${left0.map(nameOf).join(', ')}님이 아직 안 골랐어요`);return;}
+  if(gameBusy)return; gameBusy=true;
+  let text='';
+  API.transact('games/current',cur=>{
+    if(!cur||cur.gid!==g.gid) throw new UserMsg('지난 게임이에요');
+    if(cur.status!=='picking') throw new UserMsg('이미 공개했어요');
+    const vp=validPicks(cur), left=cur.cands.filter(id=>vp[id]==null);
+    if(left.length) throw new UserMsg(`${left.map(nameOf).join(', ')}님이 아직 안 골랐어요`);
+    const dup=Object.values(vp).find((v,i,a)=>a.indexOf(v)!==i); if(dup!=null) throw new UserMsg(`${dup+1}번 자리가 겹쳤어요`);
+    const w=cur.cands[rnd(cur.cands.length)], slot=vp[w], n=cur.cands.length, kind=cur.kind||'card', extra={};
+    if(kind==='wheel'){const seg=360/n;extra.spinDeg=360*7-((slot+0.5)*seg+(Math.random()-0.5)*seg*0.7);}
+    if(kind==='ladder'){extra.prizeCol=traceLadder(gameLadder(cur),slot).end;}
+    text=`${GAME_INFO[kind][1]} 공개 → ${nameOf(w)} 당첨 (${n}명)`;
+    return Object.assign({status:'revealed',winnerId:w,winnerCard:slot,revealedAt:new Date().toISOString(),lastEditBy:S.uid,lastEditAt:new Date().toISOString()},extra);
+  }).then(()=>{gameBusy=false;API.commit([logOp(text)]).catch(()=>{});notifyPush();})
+    .catch(e=>{gameBusy=false;toast(e instanceof UserMsg?e.message:'연결이 불안정해요. 다시 눌러주세요');});
 }
 function closeGame(text){
   const g=S.game; if(!g)return;
@@ -1059,7 +1078,16 @@ function closeGame(text){
 function applyGame(){
   if(!guard())return;
   const g=S.game; if(!g||g.status!=='revealed'||!g.winnerId)return;
-  const gn=GAME_INFO[g.kind||'card'][1];if(applyCouponTo(g.date||today(),g.winnerId,gn)){ gameUpdate({status:'closed',applied:true},`${gn} 종료 (쿠폰 적용)`); closeSheet(); }
+  if(!(isHost()||isAdmin())){toast('게임을 시작한 사람만 할 수 있어요');return;}
+  const gn=GAME_INFO[g.kind||'card'][1], date=g.date||today(), o=S.days[date]&&S.days[date].orders[g.winnerId];
+  if(!o){toast('그날 기록에 이 사람이 없어요');return;}
+  if(o.couponId&&o.on){toast('이미 쿠폰이 적용돼 있어요');return;}
+  if(gameBusy)return; gameBusy=true;
+  API.transact('games/current',cur=>{
+    if(!cur||cur.gid!==g.gid||cur.status!=='revealed'||cur.applied) throw new UserMsg('이미 끝난 게임이에요');
+    return {status:'closed',applied:true,lastEditBy:S.uid,lastEditAt:new Date().toISOString()};
+  }).then(()=>{gameBusy=false;applyCouponTo(date,g.winnerId,gn);closeSheet();})
+    .catch(e=>{gameBusy=false;toast(e instanceof UserMsg?e.message:'연결이 불안정해요. 다시 눌러주세요');});
 }
 function onGameChange(){
   const g=S.game; if(!g||!S.me||!gameLive())return;
@@ -1097,7 +1125,8 @@ function flipCards(){
   const g=S.game; if(!g||g.status==='picking')return;
   const cards=[...document.querySelectorAll('.gcard')]; if(!cards.length)return;
   if(flipSeen===g.gid){cards.forEach(c=>c.classList.add('flipped'));return;}
-  flipSeen=g.gid;
+  flipSeen=g.gid; gameAnimating=true;
+  setTimeout(()=>{gameAnimating=false;render();},300+cards.length*180+1100);
   let k=0; const order=cards.map((c,i)=>i).filter(i=>i!==g.winnerCard); if(g.winnerCard!=null)order.push(g.winnerCard);
   order.forEach((i,j)=>{const last=j===order.length-1;setTimeout(()=>{cards[i]&&cards[i].classList.add('flipped');},300+j*180+(last?700:0));});
 }
@@ -1557,7 +1586,7 @@ const SHEETS={
     else {stage='<div class="slot" id="slot" aria-live="polite">?</div>';btnTxt=`${I.dice} 추첨 시작`;}
     return `<h2>쿠폰 추첨</h2>
       <div class="seg four">${METHODS.map(([k,l])=>`<button aria-pressed="${drawMethod===k}" data-action="draw-method" data-m="${k}">${l}</button>`).join('')}</div>
-      <div class="sec-h"><span>참여할 사람 ${a.sel.length}명</span><span>눌러서 켜기/끄기</span></div>
+      <div class="sec-h"><span>참여할 사람 ${a.sel.length}명</span></div>
       <div class="chips" style="margin-bottom:8px"><button class="chip" data-action="draw-today" ${dk.length?'':'disabled'}>☕ ${dl} 마신 사람 불러오기${dk.length?` (${dk.length})`:''}</button><button class="chip" data-action="draw-all">전체 선택</button></div>
       <div class="cands">${activeMembers().map(m=>`<button class="chip" aria-pressed="${a.sel.includes(m.id)}" data-action="draw-pick" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
       ${stage}
@@ -1591,7 +1620,7 @@ const SHEETS={
       else h+=`<p class="hint center">${esc(nameOf(g.starterId))}님이 다 모이면 한 번에 공개해요.</p>${isAdmin()?'<button class="btn block small danger" data-action="game-cancel">게임 취소</button>':''}${closeRow}`;
     }else if(g.status==='revealed'){
       const w=nameOf(g.winnerId), date=g.date||today(), dl=date===today()?'오늘':fmtShort(date), o=S.days[date]&&S.days[date].orders[g.winnerId];
-      const hide=kind!=='card'&&flipSeen!==g.gid||gameAnimating;
+      const hide=flipSeen!==g.gid||gameAnimating;
       h+=`<div id="game-result" ${hide?'hidden':''}><p class="center" style="font-size:18px;font-weight:700">🎉 ${esc(w)}님 당첨!</p>`;
       if(host||isAdmin()){
         if(o) h+=`<button class="btn primary block" data-action="game-apply">${I.ticket} ${dl} 커피에 쿠폰 적용</button><div style="height:8px"></div><button class="btn block" data-action="game-close">적용 안 하고 끝내기</button>`;
@@ -1747,8 +1776,8 @@ const A={
   'game-unpick':d=>unpickSeat(d.id),
   'push-on':()=>enablePush(),
   'push-off':()=>disablePush(),
-  'game-cancel':()=>{closeGame('카드 뽑기 취소');closeSheet();toast('카드 뽑기를 취소했어요');},
-  'game-close':()=>{closeGame('카드 뽑기 종료 (적용 안 함)');closeSheet();},
+  'game-cancel':()=>{const gn=GAME_INFO[(S.game&&S.game.kind)||'card'][1];closeGame(`${gn} 취소`);closeSheet();toast(`${gn}${eul(gn)} 취소했어요`);},
+  'game-close':()=>{closeGame(`${GAME_INFO[(S.game&&S.game.kind)||'card'][1]} 종료 (적용 안 함)`);closeSheet();},
   'game-apply':()=>applyGame(),
   'draw-pick':d=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;const i=a.sel.indexOf(d.id);if(i>=0)a.sel.splice(i,1);else a.sel.push(d.id);renderSheet(true,false);},
   'draw-today':()=>{const a=S.sheet&&S.sheet.args;if(!a||a.phase)return;const t=drinkersOf(a.applyDate||today());if(!t.length){toast('그날 마신 사람이 없어요');return;}a.sel=t;renderSheet(true,false);toast(`마신 사람 ${t.length}명을 불러왔어요`);},
